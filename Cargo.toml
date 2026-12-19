@@ -11,7 +11,7 @@ license = "MIT"
 iced = { version = "0.14", features = ["canvas", "image", "tokio", "advanced"] }
 
 # PDF parsing and rendering
-pdfium-render = "0.8"
+pdfium-render = "0.9"
 
 # Command line parsing
 clap = { version = "4.4", features = ["derive"] }
