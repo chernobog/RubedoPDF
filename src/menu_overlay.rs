@@ -319,6 +319,7 @@ where
         let bounds = layout.bounds();
         match event {
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                shell.request_redraw();
                 if let Some((_, open)) = self
                     .other_headers
                     .iter()
