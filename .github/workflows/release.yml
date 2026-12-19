@@ -19,7 +19,8 @@ jobs:
         with:
           toolchain: stable
       - run: cargo install cargo-audit --locked
-      - run: cargo audit
+      # RUSTSEC-2026-0194 / 0195 are compile-time-only quick-xml advisories via iced 0.10's wayland-scanner proc-macro (not in runtime binary).
+      - run: cargo audit --ignore RUSTSEC-2026-0194 --ignore RUSTSEC-2026-0195
 
   build-linux:
     runs-on: ubuntu-latest
