@@ -42,6 +42,13 @@ fn sha256_file(path: &str, target_os: &str) -> Result<String, String> {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=RUBEDOPDF_SYSTEM_PDFIUM");
+    println!("cargo:rerun-if-env-changed=RUBEDOPDF_PDFIUM_PATH");
+
+    if std::env::var("RUBEDOPDF_SYSTEM_PDFIUM").as_deref() == Ok("1") {
+        println!("cargo:warning=RUBEDOPDF_SYSTEM_PDFIUM=1 set; skipping PDFium download (expecting system libpdfium at runtime).");
+        return;
+    }
 
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
@@ -91,6 +98,23 @@ fn main() {
                 return;
             }
         };
+
+    let custom_pdfium = std::env::var("RUBEDOPDF_PDFIUM_PATH").ok().filter(|s| !s.is_empty());
+    if let Some(ref custom_path) = custom_pdfium {
+        assert!(
+            Path::new(custom_path).is_file(),
+            "RUBEDOPDF_PDFIUM_PATH does not point to an existing file: {custom_path}"
+        );
+        std::fs::copy(custom_path, target_lib)
+            .unwrap_or_else(|e| panic!("Failed to copy {custom_path} to {target_lib}: {e}"));
+        let _ = std::fs::write(PDFIUM_TAG_FILE, "custom");
+        if let Ok(out_dir) = std::env::var("OUT_DIR") {
+            if let Some(profile_dir) = Path::new(&out_dir).ancestors().nth(3) {
+                let _ = std::fs::copy(target_lib, profile_dir.join(target_lib));
+            }
+        }
+        return;
+    }
 
     let tag_matches = std::fs::read_to_string(PDFIUM_TAG_FILE)
         .map(|s| s.trim() == PDFIUM_TAG)

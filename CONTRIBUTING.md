@@ -32,7 +32,7 @@ Thank you for your interest in contributing to `rubedopdf`!
 - `src/print.rs` — Cross-platform printing (`lpstat`/`lp` on Unix, PowerShell `Start-Process -Verb Print` on Windows) and page-range validation.
 - `src/menu_overlay.rs` & `src/menu_bar_widget.rs` — Custom opaque floating dropdown menu overlay and `ContextMenuHost` for right-click menus.
 - `src/modal.rs` — Generic centered modal overlay with dimmed backdrop.
-- `build.rs` — Fetches `libpdfium.so` from `bblanchon/pdfium-binaries` if missing.
+- `build.rs` — Fetches `libpdfium.so` from `bblanchon/pdfium-binaries` if missing (or skips/copies when `RUBEDOPDF_SYSTEM_PDFIUM=1` or `RUBEDOPDF_PDFIUM_PATH=/path/to/libpdfium.so` is set for offline/distro builds).
 
 ## Guidelines
 

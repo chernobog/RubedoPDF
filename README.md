@@ -64,7 +64,7 @@ Pre-built packages are attached to [GitHub Releases](../../releases):
 
 - **Platforms**: Linux (`x86_64`, `aarch64`), macOS (`x86_64`, `aarch64`), and Windows (`x86_64`, `aarch64`). On macOS, `Cmd` substitutes for `Ctrl` in keyboard shortcuts.
 - **Toolchain**: Rust (`cargo`, `rustc`)
-- **Build-time tools**: `curl` and `tar` (used by `build.rs` to automatically download the platform's PDFium shared library from `bblanchon/pdfium-binaries` if not already present)
+- **Build-time tools**: `curl` and `tar` (used by `build.rs` to automatically download the platform's PDFium shared library from `bblanchon/pdfium-binaries` if not already present; set `RUBEDOPDF_SYSTEM_PDFIUM=1` or `RUBEDOPDF_PDFIUM_PATH=/path/to/libpdfium.so` for offline/distro builds)
 
 ```bash
 # Run unit tests
