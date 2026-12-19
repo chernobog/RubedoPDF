@@ -1,0 +1,11 @@
+/target/
+/dist/
+/libpdfium.so
+/libpdfium.dylib
+/pdfium.dll
+/pdfium-*.tgz
+*.bak
+scratch_test.png
+.openhands_instructions
+GEMINI.md
+.DS_Store
