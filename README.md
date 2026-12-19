@@ -54,6 +54,25 @@ Built with [`iced`](https://github.com/iced-rs/iced) (`0.14`), [`pdfium-render`]
 
 ## Installation
 
+### Linux (Debian / Ubuntu / Pop!_OS — APT Repository)
+
+```bash
+# Install
+curl -fsSL https://rubedo.akhensetukh.com/rubedopdf-archive-keyring.gpg | sudo tee /usr/share/keyrings/rubedopdf.gpg > /dev/null
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/rubedopdf.gpg] https://rubedo.akhensetukh.com stable main" | sudo tee /etc/apt/sources.list.d/rubedopdf.list
+sudo apt update
+sudo apt install rubedopdf
+```
+
+```bash
+# Uninstall
+sudo apt remove rubedopdf
+sudo rm -f /etc/apt/sources.list.d/rubedopdf.list /usr/share/keyrings/rubedopdf.gpg
+sudo apt update
+```
+
+### Pre-built Packages
+
 Pre-built packages are attached to [GitHub Releases](../../releases):
 
 - **Linux (Debian / Ubuntu / Pop!_OS)**: Install `rubedopdf_<version>_amd64.deb` (`sudo apt install ./rubedopdf_*.deb`), or extract `rubedopdf-<version>-linux-amd64.tar.gz` and run `./install.sh` (no `sudo` required). Both add `rubedopdf` to your application menu and register it under **Open With** for `.pdf` files.
