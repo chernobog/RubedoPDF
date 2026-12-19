@@ -123,6 +123,8 @@ pub struct DocumentCanvas {
     scroll_x: Cell<f32>,
     scroll_y: Cell<f32>,
     selection: Option<PageSelection>,
+    selection_rects: Vec<(f32, f32, f32, f32)>,
+    selection_text: Option<String>,
 }
 
 impl DocumentCanvas {
@@ -143,6 +145,8 @@ impl DocumentCanvas {
             scroll_x: Cell::new(0.0),
             scroll_y: Cell::new(0.0),
             selection: None,
+            selection_rects: Vec::new(),
+            selection_text: None,
         }
     }
 
@@ -359,7 +363,44 @@ impl DocumentCanvas {
     }
 
     pub fn set_selection(&mut self, sel: Option<PageSelection>) {
-        self.selection = sel;
+        self.selection_rects.clear();
+        self.selection_text = None;
+        let Some(mut s) = sel else {
+            self.selection = None;
+            return;
+        };
+        if let (Some(&(pdf_w, pdf_h)), Some(backend)) =
+            (self.page_sizes.get(s.page), self.backend.as_ref())
+        {
+            let (x0, y0) = display_uv_to_pdf_point(s.u0, s.v0, pdf_w, pdf_h, self.rotation);
+            let (x1, y1) = display_uv_to_pdf_point(s.u1, s.v1, pdf_w, pdf_h, self.rotation);
+            if let Some((text, pdf_rects)) =
+                backend.select_text_between_points(s.page, x0, y0, x1, y1)
+            {
+                self.selection_rects = pdf_rects
+                    .into_iter()
+                    .map(|(rx0, ry0, rx1, ry1)| {
+                        pdf_rect_to_display_uv(rx0, ry0, rx1, ry1, pdf_w, pdf_h, self.rotation)
+                    })
+                    .collect();
+                self.selection_text = (!text.trim().is_empty()).then_some(text);
+                if let Some((u0, v0, u1, v1)) = self.selection_rects.iter().copied().reduce(
+                    |(au0, av0, au1, av1), (bu0, bv0, bu1, bv1)| {
+                        (au0.min(bu0), av0.min(bv0), au1.max(bu1), av1.max(bv1))
+                    },
+                ) {
+                    s.u0 = u0;
+                    s.v0 = v0;
+                    s.u1 = u1;
+                    s.v1 = v1;
+                }
+                self.selection = Some(s);
+                return;
+            }
+            self.selection = None;
+            return;
+        }
+        self.selection = Some(s);
     }
 
     pub fn has_selection(&self) -> bool {
@@ -371,27 +412,35 @@ impl DocumentCanvas {
     }
 
     pub fn select_all_on_page(&mut self, page: usize) {
-        if page < self.page_sizes.len() {
-            self.selection = Some(PageSelection {
-                page,
-                u0: 0.0,
-                v0: 0.0,
-                u1: 1.0,
-                v1: 1.0,
-            });
+        if page >= self.page_sizes.len() {
+            return;
         }
+        self.selection_rects.clear();
+        self.selection_text = None;
+        if let (Some(&(pdf_w, pdf_h)), Some(backend)) =
+            (self.page_sizes.get(page), self.backend.as_ref())
+        {
+            if let Some((text, pdf_rects)) = backend.select_all_text_rects(page) {
+                self.selection_rects = pdf_rects
+                    .into_iter()
+                    .map(|(rx0, ry0, rx1, ry1)| {
+                        pdf_rect_to_display_uv(rx0, ry0, rx1, ry1, pdf_w, pdf_h, self.rotation)
+                    })
+                    .collect();
+                self.selection_text = (!text.trim().is_empty()).then_some(text);
+            }
+        }
+        self.selection = Some(PageSelection {
+            page,
+            u0: 0.0,
+            v0: 0.0,
+            u1: 1.0,
+            v1: 1.0,
+        });
     }
 
     pub fn selected_text(&self) -> Option<String> {
-        let sel = self.selection?;
-        let (pdf_w, pdf_h) = *self.page_sizes.get(sel.page)?;
-        let (x0, y0) = display_uv_to_pdf_point(sel.u0, sel.v0, pdf_w, pdf_h, self.rotation);
-        let (x1, y1) = display_uv_to_pdf_point(sel.u1, sel.v1, pdf_w, pdf_h, self.rotation);
-        let text = self
-            .backend
-            .as_ref()?
-            .extract_text_in_rect(sel.page, x0, y0, x1, y1)?;
-        (!text.trim().is_empty()).then_some(text)
+        self.selection_text.clone()
     }
 
     // ---- Geometry ---------------------------------------------------------------
@@ -557,10 +606,11 @@ impl DocumentCanvas {
         highlights: &[HighlightRect],
     ) -> Element<'_, CanvasMessage> {
         let (w, h) = self.display_size(page);
-        let sel_uv = self
-            .selection
-            .filter(|s| s.page == page)
-            .map(|s| (s.u0, s.v0, s.u1, s.v1));
+        let sel_rects: Vec<(f32, f32, f32, f32)> = if self.selection.is_some_and(|s| s.page == page) {
+            self.selection_rects.clone()
+        } else {
+            Vec::new()
+        };
         let page_highlights: Vec<HighlightRect> = highlights
             .iter()
             .copied()
@@ -571,7 +621,7 @@ impl DocumentCanvas {
             Some(r) => Element::new(PageClickArea::new(
                 page,
                 text_select_active,
-                sel_uv,
+                sel_rects,
                 page_highlights,
                 image(r.image_handle.clone())
                     .width(Length::Fixed(w))
@@ -669,6 +719,42 @@ fn display_uv_to_pdf_point(
         PageRotation::Degrees180 => ((1.0 - u) * pdf_w, v * pdf_h),
         PageRotation::Degrees270 => ((1.0 - v) * pdf_w, (1.0 - u) * pdf_h),
     }
+}
+
+fn pdf_point_to_display_uv(
+    x: f32,
+    y: f32,
+    pdf_w: f32,
+    pdf_h: f32,
+    rotation: PageRotation,
+) -> (f32, f32) {
+    let nx = if pdf_w > 0.0 { x / pdf_w } else { 0.0 };
+    let ny = if pdf_h > 0.0 { y / pdf_h } else { 0.0 };
+    match rotation {
+        PageRotation::None => (nx, 1.0 - ny),
+        PageRotation::Degrees90 => (ny, nx),
+        PageRotation::Degrees180 => (1.0 - nx, ny),
+        PageRotation::Degrees270 => (1.0 - ny, 1.0 - nx),
+    }
+}
+
+fn pdf_rect_to_display_uv(
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    pdf_w: f32,
+    pdf_h: f32,
+    rotation: PageRotation,
+) -> (f32, f32, f32, f32) {
+    let (u0, v0) = pdf_point_to_display_uv(x0, y0, pdf_w, pdf_h, rotation);
+    let (u1, v1) = pdf_point_to_display_uv(x1, y1, pdf_w, pdf_h, rotation);
+    (
+        u0.min(u1).clamp(0.0, 1.0),
+        v0.min(v1).clamp(0.0, 1.0),
+        u0.max(u1).clamp(0.0, 1.0),
+        v0.max(v1).clamp(0.0, 1.0),
+    )
 }
 
 #[derive(Default)]
@@ -892,7 +978,7 @@ struct PageSelectState {
 struct PageClickArea<'a> {
     page: usize,
     text_select_active: bool,
-    selection_uv: Option<(f32, f32, f32, f32)>,
+    selection_rects: Vec<(f32, f32, f32, f32)>,
     highlights: Vec<HighlightRect>,
     content: Element<'a, CanvasMessage>,
 }
@@ -901,14 +987,14 @@ impl<'a> PageClickArea<'a> {
     fn new(
         page: usize,
         text_select_active: bool,
-        selection_uv: Option<(f32, f32, f32, f32)>,
+        selection_rects: Vec<(f32, f32, f32, f32)>,
         highlights: Vec<HighlightRect>,
         content: impl Into<Element<'a, CanvasMessage>>,
     ) -> Self {
         Self {
             page,
             text_select_active,
-            selection_uv,
+            selection_rects,
             highlights,
             content: content.into(),
         }
@@ -995,10 +1081,10 @@ impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PageClickArea<'a> {
                                 shell.publish(CanvasMessage::SelectionUpdated(Some(
                                     PageSelection {
                                         page: self.page,
-                                        u0: u0.min(u1),
-                                        v0: v0.min(v1),
-                                        u1: u0.max(u1),
-                                        v1: v0.max(v1),
+                                        u0,
+                                        v0,
+                                        u1,
+                                        v1,
                                     },
                                 )));
                             }
@@ -1095,7 +1181,7 @@ impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PageClickArea<'a> {
             cursor,
             viewport,
         );
-        if !self.highlights.is_empty() || self.selection_uv.is_some() {
+        if !self.highlights.is_empty() || !self.selection_rects.is_empty() {
             let b = layout.bounds();
             renderer.with_layer(*viewport, |renderer| {
                 for hl in &self.highlights {
@@ -1135,7 +1221,7 @@ impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PageClickArea<'a> {
                         );
                     }
                 }
-                if let Some((u0, v0, u1, v1)) = self.selection_uv {
+                for &(u0, v0, u1, v1) in &self.selection_rects {
                     let rect = Rectangle {
                         x: b.x + u0 * b.width,
                         y: b.y + v0 * b.height,
@@ -1145,15 +1231,11 @@ impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PageClickArea<'a> {
                     renderer.fill_quad(
                         Quad {
                             bounds: rect,
-                            border: Border {
-                                color: Color::from_rgba(0.20, 0.55, 1.0, 0.75),
-                                width: 1.0,
-                                radius: 0.0.into(),
-                            },
+                            border: Border::default(),
                             shadow: Shadow::default(),
                             snap: true,
                         },
-                        Background::Color(Color::from_rgba(0.20, 0.55, 1.0, 0.28)),
+                        Background::Color(Color::from_rgba(0.20, 0.52, 0.96, 0.32)),
                     );
                 }
             });
