@@ -717,4 +717,67 @@ mod tests {
         assert!(!is_safe_external_uri("https://example.com/has space"));
         assert!(!is_safe_external_uri("https://"));
     }
+
+    #[test]
+    fn reflow_copied_text_unwraps_lines_and_dehyphenates() {
+        let sample = "High King David signed the Treaty of Concord in the\r\n1970s, creating what has become the modern-day Parlia-\r\nment of Dreams.\r\n\r\nSecond paragraph starts here\nand continues on the next line.";
+        let out = super::reflow_copied_text(sample);
+        assert_eq!(
+            out,
+            "High King David signed the Treaty of Concord in the 1970s, creating what has become the modern-day Parliament of Dreams.\n\nSecond paragraph starts here and continues on the next line."
+        );
+    }
+}
+
+/// Reflows PDF-extracted text by unwrapping hard column line breaks and de-hyphenating
+/// split words while preserving paragraph breaks.
+pub fn reflow_copied_text(raw: &str) -> String {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = normalized.lines().map(|l| l.trim_end()).collect();
+    let non_empty: Vec<usize> = lines
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.chars().count())
+        .collect();
+    let max_len = non_empty.iter().copied().max().unwrap_or(0);
+    let detect_short_para = non_empty.len() >= 3 && max_len >= 30;
+
+    let mut out = String::with_capacity(normalized.len());
+    let mut prev_len = 0usize;
+
+    for raw_line in lines {
+        let line = raw_line.trim_start();
+        if line.is_empty() {
+            if !out.is_empty() && !out.ends_with("\n\n") {
+                if out.ends_with('\n') {
+                    out.push('\n');
+                } else {
+                    out.push_str("\n\n");
+                }
+            }
+            prev_len = 0;
+            continue;
+        }
+
+        if !out.is_empty() && !out.ends_with('\n') {
+            let ends_hyphen = out.ends_with('-') || out.ends_with('\u{00AD}') || out.ends_with('\u{2010}');
+            let starts_lower = line.chars().next().is_some_and(|c| c.is_lowercase());
+            if ends_hyphen && starts_lower {
+                out.pop();
+            } else {
+                let ends_sentence = out
+                    .chars()
+                    .last()
+                    .is_some_and(|c| matches!(c, '.' | '!' | '?' | '"' | '”'));
+                if detect_short_para && ends_sentence && prev_len * 100 < max_len * 82 {
+                    out.push_str("\n\n");
+                } else {
+                    out.push(' ');
+                }
+            }
+        }
+        out.push_str(line);
+        prev_len = line.chars().count();
+    }
+    out
 }

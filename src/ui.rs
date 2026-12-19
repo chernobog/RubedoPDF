@@ -256,6 +256,7 @@ pub enum Message {
     ToggleContinuous,
     SetViewMode(ViewMode),
     ToggleInvertLightness,
+    ToggleUnwrapCopiedText,
     ToggleLightTheme,
     UiScaleUp,
     UiScaleDown,
@@ -2221,6 +2222,11 @@ impl RpdfApp {
                 }
                 let _ = self.settings.save(&self.settings_path);
             }
+            Message::ToggleUnwrapCopiedText => {
+                self.settings.document_view.unwrap_copied_text =
+                    !self.settings.document_view.unwrap_copied_text;
+                let _ = self.settings.save(&self.settings_path);
+            }
             Message::ToggleLightTheme => {
                 self.settings.main_window.light_theme = !self.settings.main_window.light_theme;
                 let _ = self.settings.save(&self.settings_path);
@@ -2343,7 +2349,12 @@ impl RpdfApp {
             }
             Message::CopySelection => {
                 if let Some(tab) = self.active_tab() {
-                    if let Some(text) = tab.canvas.selected_text() {
+                    if let Some(raw_text) = tab.canvas.selected_text() {
+                        let text = if self.settings.document_view.unwrap_copied_text {
+                            crate::pdf_backend::reflow_copied_text(&raw_text)
+                        } else {
+                            raw_text
+                        };
                         self.status_notice = Some(format!(
                             "Copied {} chars to clipboard",
                             text.chars().count()
@@ -3655,6 +3666,9 @@ impl RpdfApp {
                     .size(16)
                     .text_size(13),
                 checkbox(self.settings.document_view.invert_lightness).label("Invert page lightness (dark pages)").on_toggle(|_| Message::ToggleInvertLightness)
+                    .size(16)
+                    .text_size(13),
+                checkbox(self.settings.document_view.unwrap_copied_text).label("Unwrap line breaks when copying text").on_toggle(|_| Message::ToggleUnwrapCopiedText)
                     .size(16)
                     .text_size(13),
                 section_hdr("Session & History"),
