@@ -217,6 +217,7 @@ pub struct RpdfApp {
     note_dialog_sel: Option<PageSelection>,
     note_input: String,
     note_input_id: Id,
+    resize_deadline: Option<std::time::Instant>,
 }
 
 #[derive(Debug, Clone)]
@@ -244,6 +245,7 @@ pub enum Message {
     FitWidth,
     FitPage,
     WindowResized(u32, u32),
+    ResizeTick,
     FileHovered,
     FileHoverLeft,
     FileDropped(PathBuf),
@@ -797,6 +799,7 @@ impl RpdfApp {
             note_dialog_sel: None,
             note_input: String::new(),
             note_input_id: Id::unique(),
+            resize_deadline: None,
         };
 
         // Load CLI-specified target files if provided
@@ -992,15 +995,20 @@ impl RpdfApp {
             }
             _ => None,
         });
+        let mut subs = vec![events_sub];
         if self.active_tab().is_some() {
-            Subscription::batch([
-                events_sub,
+            subs.push(
                 iced::time::every(std::time::Duration::from_secs(2))
                     .map(|_| Message::CheckActiveFileChanged),
-            ])
-        } else {
-            events_sub
+            );
         }
+        if self.resize_deadline.is_some() {
+            subs.push(
+                iced::time::every(std::time::Duration::from_millis(60))
+                    .map(|_| Message::ResizeTick),
+            );
+        }
+        Subscription::batch(subs)
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -2077,15 +2085,18 @@ impl RpdfApp {
             }
             Message::WindowResized(w, h) => {
                 self.window_size = (w as f32, h as f32);
-                if self.presentation.is_some() {
-                    let (vw, vh) = self.viewport_size();
-                    if let Some(idx) = self.active_tab_index {
-                        if let Some(tab) = self.tabs.get_mut(idx) {
-                            tab.canvas.fit_page(tab.current_page, vw, vh);
+                return self.reapply_active_fit_mode_live();
+            }
+            Message::ResizeTick => {
+                if let Some(deadline) = self.resize_deadline {
+                    if std::time::Instant::now() >= deadline {
+                        self.resize_deadline = None;
+                        if let Some(idx) = self.active_tab_index {
+                            if let Some(tab) = self.tabs.get_mut(idx) {
+                                tab.canvas.refresh_render_cache();
+                            }
                         }
                     }
-                } else {
-                    return self.reapply_active_fit_mode();
                 }
             }
             Message::FileHovered => {
@@ -4016,6 +4027,26 @@ impl RpdfApp {
             false
         };
         if changed {
+            self.scroll_to_active_page()
+        } else {
+            Task::none()
+        }
+    }
+
+    fn reapply_active_fit_mode_live(&mut self) -> Task<Message> {
+        let (vw, vh) = self.viewport_size();
+        let changed = if let Some(idx) = self.active_tab_index {
+            if let Some(tab) = self.tabs.get_mut(idx) {
+                tab.canvas.apply_fit_mode_live(tab.current_page, vw, vh)
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if changed {
+            self.resize_deadline =
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(150));
             self.scroll_to_active_page()
         } else {
             Task::none()

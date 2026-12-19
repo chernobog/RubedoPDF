@@ -210,34 +210,36 @@ impl DocumentCanvas {
         self.set_zoom(self.scale / 1.2);
     }
 
-    /// Fits the current row's pages to `viewport_width`.
-    pub fn fit_width(&mut self, current_page: usize, viewport_width: f32) {
+    pub fn refresh_render_cache(&mut self) {
+        self.invalidate();
+    }
+
+    fn compute_fit_width_scale(&self, current_page: usize, viewport_width: f32) -> Option<f32> {
         if self.page_sizes.is_empty() {
-            return;
+            return None;
         }
         let row = self.view_mode.row_of(current_page.min(self.page_count() - 1));
         let pages = self.row_pages(row);
         let count = pages.len();
         let page_w_sum: f32 = pages.map(|p| self.unscaled_display_size(p).0).sum();
         if page_w_sum <= 0.0 {
-            return;
+            return None;
         }
         let chrome = OUTER_PADDING * 2.0
             + PAGE_BORDER * (count as f32)
             + self.page_spacing * (count.saturating_sub(1) as f32);
         let available_w = (viewport_width - chrome).max(100.0);
-        self.zoom_mode = ZoomMode::FitWidth;
-        let new_scale = (available_w / page_w_sum).clamp(0.1, 10.0);
-        if (new_scale - self.scale).abs() > 0.002 {
-            self.scale = new_scale;
-            self.invalidate();
-        }
+        Some((available_w / page_w_sum).clamp(0.1, 10.0))
     }
 
-    /// Fits the current row's pages entirely inside `(viewport_width, viewport_height)`.
-    pub fn fit_page(&mut self, current_page: usize, viewport_width: f32, viewport_height: f32) {
+    fn compute_fit_page_scale(
+        &self,
+        current_page: usize,
+        viewport_width: f32,
+        viewport_height: f32,
+    ) -> Option<f32> {
         if self.page_sizes.is_empty() {
-            return;
+            return None;
         }
         let row = self.view_mode.row_of(current_page.min(self.page_count() - 1));
         let pages = self.row_pages(row);
@@ -248,7 +250,7 @@ impl DocumentCanvas {
             .map(|p| self.unscaled_display_size(p).1)
             .fold(0.0, f32::max);
         if page_w_sum <= 0.0 || max_h <= 0.0 {
-            return;
+            return None;
         }
         let chrome = OUTER_PADDING * 2.0
             + PAGE_BORDER * (count as f32)
@@ -257,16 +259,37 @@ impl DocumentCanvas {
         let available_h = (viewport_height - OUTER_PADDING * 2.0 - PAGE_BORDER).max(100.0);
         let scale_x = available_w / page_w_sum;
         let scale_y = available_h / max_h;
-        self.zoom_mode = ZoomMode::FitPage;
-        let new_scale = scale_x.min(scale_y).clamp(0.1, 10.0);
+        Some(scale_x.min(scale_y).clamp(0.1, 10.0))
+    }
+
+    /// Fits the current row's pages to `viewport_width`.
+    pub fn fit_width(&mut self, current_page: usize, viewport_width: f32) {
+        let Some(new_scale) = self.compute_fit_width_scale(current_page, viewport_width) else {
+            return;
+        };
+        self.zoom_mode = ZoomMode::FitWidth;
         if (new_scale - self.scale).abs() > 0.002 {
             self.scale = new_scale;
             self.invalidate();
         }
     }
 
-    /// Re-applies the active sticky fit mode (`FitWidth` or `FitPage`) for the given viewport.
-    /// Returns `true` if the zoom scale changed.
+    /// Fits the current row's pages entirely inside `(viewport_width, viewport_height)`.
+    pub fn fit_page(&mut self, current_page: usize, viewport_width: f32, viewport_height: f32) {
+        let Some(new_scale) =
+            self.compute_fit_page_scale(current_page, viewport_width, viewport_height)
+        else {
+            return;
+        };
+        self.zoom_mode = ZoomMode::FitPage;
+        if (new_scale - self.scale).abs() > 0.002 {
+            self.scale = new_scale;
+            self.invalidate();
+        }
+    }
+
+    /// Re-applies the active sticky fit mode (`FitWidth` or `FitPage`) for the given viewport,
+    /// immediately invalidating the render cache if the scale changed.
     pub fn apply_fit_mode(&mut self, current_page: usize, viewport_w: f32, viewport_h: f32) -> bool {
         let prev = self.scale;
         match self.zoom_mode {
@@ -275,6 +298,28 @@ impl DocumentCanvas {
             ZoomMode::Custom => return false,
         }
         (self.scale - prev).abs() > 0.002
+    }
+
+    /// Updates `self.scale` for the active sticky fit mode WITHOUT clearing the render cache,
+    /// allowing the GPU to smoothly scale cached textures during live window resizing.
+    pub fn apply_fit_mode_live(
+        &mut self,
+        current_page: usize,
+        viewport_w: f32,
+        viewport_h: f32,
+    ) -> bool {
+        let target = match self.zoom_mode {
+            ZoomMode::FitWidth => self.compute_fit_width_scale(current_page, viewport_w),
+            ZoomMode::FitPage => self.compute_fit_page_scale(current_page, viewport_w, viewport_h),
+            ZoomMode::Custom => return false,
+        };
+        if let Some(new_scale) = target {
+            if (new_scale - self.scale).abs() > 0.002 {
+                self.scale = new_scale;
+                return true;
+            }
+        }
+        false
     }
 
     pub fn set_search_query(&mut self, query: Option<String>) {
@@ -528,7 +573,8 @@ impl DocumentCanvas {
                 page_highlights,
                 image(r.image_handle.clone())
                     .width(Length::Fixed(w))
-                    .height(Length::Fixed(h)),
+                    .height(Length::Fixed(h))
+                    .content_fit(iced::ContentFit::Fill),
             )),
             None => Space::new().width(Length::Fixed(w)).height(Length::Fixed(h)).into(),
         };
@@ -1253,5 +1299,16 @@ mod tests {
         let custom_scale = canvas.scale;
         assert!(!canvas.apply_fit_mode(0, 600.0, 500.0));
         assert!((canvas.scale - custom_scale).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn live_fit_mode_updates_scale_without_clearing_cache() {
+        let mut canvas = DocumentCanvas::new(12.0);
+        canvas.page_sizes = vec![(612.0, 792.0)];
+        canvas.fit_width(0, 800.0);
+        let s1 = canvas.scale;
+        assert!(canvas.apply_fit_mode_live(0, 1000.0, 800.0));
+        assert!(canvas.scale > s1);
+        assert_eq!(canvas.zoom_mode(), ZoomMode::FitWidth);
     }
 }
