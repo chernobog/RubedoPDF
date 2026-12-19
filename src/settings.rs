@@ -20,6 +20,8 @@ pub struct DocumentViewSettings {
     /// qpdfview-style dark reading mode for page content (Ctrl+I).
     #[serde(default)]
     pub invert_lightness: bool,
+    #[serde(default = "default_true")]
+    pub unwrap_copied_text: bool,
 }
 
 pub const UI_SCALE_MIN: f64 = 0.8;
@@ -47,6 +49,8 @@ pub struct MainWindowSettings {
     pub ui_scale: f64,
     #[serde(default = "default_true")]
     pub show_file_path_in_status: bool,
+    #[serde(default)]
+    pub last_open_dir: Option<String>,
 }
 
 impl MainWindowSettings {
@@ -79,10 +83,11 @@ impl Default for AppSettings {
             document_view: DocumentViewSettings {
                 zoom_factor: 1.1,
                 page_spacing: 8.0,
-                default_scale_mode: 0, // ScaleFactor
+                default_scale_mode: 1, // 1 = FitWidth, 2 = FitPage, 0 = ScaleFactor
                 default_scale_factor: 1.0,
                 default_continuous: true,
                 invert_lightness: false,
+                unwrap_copied_text: true,
             },
             main_window: MainWindowSettings {
                 track_recently_used: true,
@@ -93,6 +98,7 @@ impl Default for AppSettings {
                 light_theme: false,
                 ui_scale: 1.0,
                 show_file_path_in_status: true,
+                last_open_dir: None,
             },
         }
     }

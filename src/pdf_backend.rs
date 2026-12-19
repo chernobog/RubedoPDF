@@ -228,6 +228,98 @@ impl PdfDocumentBackend {
         Some(text.inside_rect(rect))
     }
 
+    /// Computes a character-stream text selection between two PDF-point positions on `page_index`.
+    /// Returns `(extracted_text, line_rects_in_pdf_points)` where each rect is `(x0, y0, x1, y1)`
+    /// in PDF coordinates (origin bottom-left). Returns `None` if no selectable text is near the points.
+    pub fn select_text_between_points(
+        &self,
+        page_index: usize,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+    ) -> Option<(String, Vec<(f32, f32, f32, f32)>)> {
+        let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let doc_guard = self.doc.lock().ok()?;
+        let doc = doc_guard.as_ref()?;
+        let page = doc.pages().get(u16::try_from(page_index).ok()?).ok()?;
+        let text = page.text().ok()?;
+        let chars = text.chars();
+        let tol = PdfPoints::new(36.0);
+        let c0 = chars.get_char_near_point(PdfPoints::new(x0), tol, PdfPoints::new(y0), tol)?;
+        let c1 = chars.get_char_near_point(PdfPoints::new(x1), tol, PdfPoints::new(y1), tol)?;
+        let i0 = c0.index();
+        let i1 = c1.index();
+        let lo = i0.min(i1);
+        let hi = i0.max(i1);
+        let count = hi.saturating_sub(lo).saturating_add(1);
+
+        let segments = text.segments_subset(lo, count);
+        let rects: Vec<(f32, f32, f32, f32)> = segments
+            .iter()
+            .map(|seg| {
+                let r = seg.bounds();
+                (r.left().value, r.bottom().value, r.right().value, r.top().value)
+            })
+            .filter(|(l, b, r, t)| r > l && t > b)
+            .collect();
+        if rects.is_empty() {
+            return None;
+        }
+
+        let mut extracted = String::new();
+        let mut skip_following_break = false;
+        for idx in lo..=hi {
+            if let Ok(ch) = chars.get(idx) {
+                if ch.is_hyphen().unwrap_or(false) {
+                    skip_following_break = true;
+                    continue;
+                }
+                if let Some(c) = ch.unicode_char() {
+                    if c == '\0' || c == '\u{FFFE}' {
+                        continue;
+                    }
+                    if skip_following_break {
+                        if matches!(c, '\r' | '\n' | ' ') {
+                            continue;
+                        }
+                        skip_following_break = false;
+                    }
+                    extracted.push(c);
+                }
+            }
+        }
+        let extracted = extracted.replace("\r\n", "\n");
+        Some((extracted, rects))
+    }
+
+    /// Extracts all selectable text and per-line bounding rects on `page_index`.
+    pub fn select_all_text_rects(
+        &self,
+        page_index: usize,
+    ) -> Option<(String, Vec<(f32, f32, f32, f32)>)> {
+        let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let doc_guard = self.doc.lock().ok()?;
+        let doc = doc_guard.as_ref()?;
+        let page = doc.pages().get(u16::try_from(page_index).ok()?).ok()?;
+        let text = page.text().ok()?;
+        let rects: Vec<(f32, f32, f32, f32)> = text
+            .segments()
+            .iter()
+            .map(|seg| {
+                let r = seg.bounds();
+                (r.left().value, r.bottom().value, r.right().value, r.top().value)
+            })
+            .filter(|(l, b, r, t)| r > l && t > b)
+            .collect();
+        let all_text = text.all().replace("\r\n", "\n");
+        if all_text.trim().is_empty() && rects.is_empty() {
+            None
+        } else {
+            Some((all_text, rects))
+        }
+    }
+
     /// Reads the PDF Info dictionary and header version.
     pub fn document_metadata(&self) -> DocumentMetadata {
         let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -637,4 +729,74 @@ mod tests {
         assert!(!is_safe_external_uri("https://example.com/has space"));
         assert!(!is_safe_external_uri("https://"));
     }
+
+    #[test]
+    fn reflow_copied_text_unwraps_lines_and_dehyphenates() {
+        let sample = "High King David signed the Treaty of Concord in the\r\n1970s, creating what has become the modern-day Parlia-\r\nment of Dream\u{00AD}ing and Dream\u{2011}\ning.\r\n\r\nSecond paragraph starts here\nand continues on the next line.";
+        let out = super::reflow_copied_text(sample);
+        assert_eq!(
+            out,
+            "High King David signed the Treaty of Concord in the 1970s, creating what has become the modern-day Parliament of Dreaming and Dreaming.\n\nSecond paragraph starts here and continues on the next line."
+        );
+    }
+}
+
+/// Reflows PDF-extracted text by unwrapping hard column line breaks and de-hyphenating
+/// split words while preserving paragraph breaks.
+pub fn reflow_copied_text(raw: &str) -> String {
+    let normalized = raw
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\u{00AD}', "")
+        .replace('\u{FFFE}', "");
+    let lines: Vec<&str> = normalized.lines().map(|l| l.trim_end()).collect();
+    let non_empty: Vec<usize> = lines
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.chars().count())
+        .collect();
+    let max_len = non_empty.iter().copied().max().unwrap_or(0);
+    let detect_short_para = non_empty.len() >= 3 && max_len >= 30;
+
+    let mut out = String::with_capacity(normalized.len());
+    let mut prev_len = 0usize;
+
+    for raw_line in lines {
+        let line = raw_line.trim_start();
+        if line.is_empty() {
+            if !out.is_empty() && !out.ends_with("\n\n") {
+                if out.ends_with('\n') {
+                    out.push('\n');
+                } else {
+                    out.push_str("\n\n");
+                }
+            }
+            prev_len = 0;
+            continue;
+        }
+
+        if !out.is_empty() && !out.ends_with('\n') {
+            let ends_hyphen = out
+                .chars()
+                .last()
+                .is_some_and(|c| matches!(c, '-' | '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2212}'));
+            let starts_lower = line.chars().next().is_some_and(|c| c.is_lowercase());
+            if ends_hyphen && starts_lower {
+                out.pop();
+            } else {
+                let ends_sentence = out
+                    .chars()
+                    .last()
+                    .is_some_and(|c| matches!(c, '.' | '!' | '?' | '"' | '”'));
+                if detect_short_para && ends_sentence && prev_len * 100 < max_len * 82 {
+                    out.push_str("\n\n");
+                } else {
+                    out.push(' ');
+                }
+            }
+        }
+        out.push_str(line);
+        prev_len = line.chars().count();
+    }
+    out
 }

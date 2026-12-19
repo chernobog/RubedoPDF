@@ -4,11 +4,11 @@ use iced::advanced::layout as iced_layout;
 use iced::advanced::renderer::{self as iced_renderer, Quad, Renderer as _};
 use iced::advanced::widget::{tree, Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget};
-use iced::event::{self, Event};
 use iced::mouse;
+use iced::widget::operation;
 use iced::widget::scrollable::AbsoluteOffset;
-use iced::widget::{column, container, image, row, scrollable, Space};
-use iced::{theme, Alignment, Background, Color, Element, Length, Point, Rectangle, Theme};
+use iced::widget::{column, container, image, row, scrollable, Id, Space};
+use iced::{Alignment, Background, Border, Color, Element, Event, Length, Point, Rectangle, Shadow, Size, Task, Theme};
 use pdfium_render::prelude::PdfPageRenderRotation;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -96,12 +96,24 @@ pub enum CanvasMessage {
     PageClicked { page: usize, u: f32, v: f32 },
     /// Drag-box text selection updated or cleared.
     SelectionUpdated(Option<PageSelection>),
+    /// Middle-click tap toggled Pan <-> Text Select mode.
+    ToggleTextSelectMode,
+    /// Right-click tap (without drag) requested a context menu at `(x, y)`.
+    ContextMenuRequested(f32, f32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoomMode {
+    Custom,
+    FitWidth,
+    FitPage,
 }
 
 pub struct DocumentCanvas {
     backend: Option<Arc<PdfDocumentBackend>>,
     pub page_sizes: Vec<(f32, f32)>,
     pub scale: f32,
+    zoom_mode: ZoomMode,
     view_mode: ViewMode,
     continuous: bool,
     pub page_spacing: f32,
@@ -109,10 +121,12 @@ pub struct DocumentCanvas {
     pub rotation: PageRotation,
     invert_lightness: bool,
     cache: RefCell<HashMap<usize, Arc<RenderedPage>>>,
-    scroll_id: scrollable::Id,
+    scroll_id: Id,
     scroll_x: Cell<f32>,
     scroll_y: Cell<f32>,
     selection: Option<PageSelection>,
+    selection_rects: Vec<(f32, f32, f32, f32)>,
+    selection_text: Option<String>,
 }
 
 impl DocumentCanvas {
@@ -121,6 +135,7 @@ impl DocumentCanvas {
             backend: None,
             page_sizes: Vec::new(),
             scale: 1.0,
+            zoom_mode: ZoomMode::Custom,
             view_mode: ViewMode::Single,
             continuous: true,
             page_spacing: spacing,
@@ -128,10 +143,12 @@ impl DocumentCanvas {
             rotation: PageRotation::None,
             invert_lightness: false,
             cache: RefCell::new(HashMap::new()),
-            scroll_id: scrollable::Id::unique(),
+            scroll_id: Id::unique(),
             scroll_x: Cell::new(0.0),
             scroll_y: Cell::new(0.0),
             selection: None,
+            selection_rects: Vec::new(),
+            selection_text: None,
         }
     }
 
@@ -183,7 +200,12 @@ impl DocumentCanvas {
         self.continuous = continuous;
     }
 
+    pub fn zoom_mode(&self) -> ZoomMode {
+        self.zoom_mode
+    }
+
     pub fn set_zoom(&mut self, scale: f32) {
+        self.zoom_mode = ZoomMode::Custom;
         self.scale = scale.clamp(0.1, 10.0);
         self.invalidate();
     }
@@ -196,29 +218,36 @@ impl DocumentCanvas {
         self.set_zoom(self.scale / 1.2);
     }
 
-    /// Fits the current row's pages to `viewport_width`.
-    pub fn fit_width(&mut self, current_page: usize, viewport_width: f32) {
+    pub fn refresh_render_cache(&mut self) {
+        self.invalidate();
+    }
+
+    fn compute_fit_width_scale(&self, current_page: usize, viewport_width: f32) -> Option<f32> {
         if self.page_sizes.is_empty() {
-            return;
+            return None;
         }
         let row = self.view_mode.row_of(current_page.min(self.page_count() - 1));
         let pages = self.row_pages(row);
         let count = pages.len();
         let page_w_sum: f32 = pages.map(|p| self.unscaled_display_size(p).0).sum();
         if page_w_sum <= 0.0 {
-            return;
+            return None;
         }
         let chrome = OUTER_PADDING * 2.0
             + PAGE_BORDER * (count as f32)
             + self.page_spacing * (count.saturating_sub(1) as f32);
         let available_w = (viewport_width - chrome).max(100.0);
-        self.set_zoom(available_w / page_w_sum);
+        Some((available_w / page_w_sum).clamp(0.1, 10.0))
     }
 
-    /// Fits the current row's pages entirely inside `(viewport_width, viewport_height)`.
-    pub fn fit_page(&mut self, current_page: usize, viewport_width: f32, viewport_height: f32) {
+    fn compute_fit_page_scale(
+        &self,
+        current_page: usize,
+        viewport_width: f32,
+        viewport_height: f32,
+    ) -> Option<f32> {
         if self.page_sizes.is_empty() {
-            return;
+            return None;
         }
         let row = self.view_mode.row_of(current_page.min(self.page_count() - 1));
         let pages = self.row_pages(row);
@@ -229,7 +258,7 @@ impl DocumentCanvas {
             .map(|p| self.unscaled_display_size(p).1)
             .fold(0.0, f32::max);
         if page_w_sum <= 0.0 || max_h <= 0.0 {
-            return;
+            return None;
         }
         let chrome = OUTER_PADDING * 2.0
             + PAGE_BORDER * (count as f32)
@@ -238,7 +267,67 @@ impl DocumentCanvas {
         let available_h = (viewport_height - OUTER_PADDING * 2.0 - PAGE_BORDER).max(100.0);
         let scale_x = available_w / page_w_sum;
         let scale_y = available_h / max_h;
-        self.set_zoom(scale_x.min(scale_y));
+        Some(scale_x.min(scale_y).clamp(0.1, 10.0))
+    }
+
+    /// Fits the current row's pages to `viewport_width`.
+    pub fn fit_width(&mut self, current_page: usize, viewport_width: f32) {
+        let Some(new_scale) = self.compute_fit_width_scale(current_page, viewport_width) else {
+            return;
+        };
+        self.zoom_mode = ZoomMode::FitWidth;
+        if (new_scale - self.scale).abs() > 0.002 {
+            self.scale = new_scale;
+            self.invalidate();
+        }
+    }
+
+    /// Fits the current row's pages entirely inside `(viewport_width, viewport_height)`.
+    pub fn fit_page(&mut self, current_page: usize, viewport_width: f32, viewport_height: f32) {
+        let Some(new_scale) =
+            self.compute_fit_page_scale(current_page, viewport_width, viewport_height)
+        else {
+            return;
+        };
+        self.zoom_mode = ZoomMode::FitPage;
+        if (new_scale - self.scale).abs() > 0.002 {
+            self.scale = new_scale;
+            self.invalidate();
+        }
+    }
+
+    /// Re-applies the active sticky fit mode (`FitWidth` or `FitPage`) for the given viewport,
+    /// immediately invalidating the render cache if the scale changed.
+    pub fn apply_fit_mode(&mut self, current_page: usize, viewport_w: f32, viewport_h: f32) -> bool {
+        let prev = self.scale;
+        match self.zoom_mode {
+            ZoomMode::FitWidth => self.fit_width(current_page, viewport_w),
+            ZoomMode::FitPage => self.fit_page(current_page, viewport_w, viewport_h),
+            ZoomMode::Custom => return false,
+        }
+        (self.scale - prev).abs() > 0.002
+    }
+
+    /// Updates `self.scale` for the active sticky fit mode WITHOUT clearing the render cache,
+    /// allowing the GPU to smoothly scale cached textures during live window resizing.
+    pub fn apply_fit_mode_live(
+        &mut self,
+        current_page: usize,
+        viewport_w: f32,
+        viewport_h: f32,
+    ) -> bool {
+        let target = match self.zoom_mode {
+            ZoomMode::FitWidth => self.compute_fit_width_scale(current_page, viewport_w),
+            ZoomMode::FitPage => self.compute_fit_page_scale(current_page, viewport_w, viewport_h),
+            ZoomMode::Custom => return false,
+        };
+        if let Some(new_scale) = target {
+            if (new_scale - self.scale).abs() > 0.002 {
+                self.scale = new_scale;
+                return true;
+            }
+        }
+        false
     }
 
     pub fn set_search_query(&mut self, query: Option<String>) {
@@ -276,7 +365,44 @@ impl DocumentCanvas {
     }
 
     pub fn set_selection(&mut self, sel: Option<PageSelection>) {
-        self.selection = sel;
+        self.selection_rects.clear();
+        self.selection_text = None;
+        let Some(mut s) = sel else {
+            self.selection = None;
+            return;
+        };
+        if let (Some(&(pdf_w, pdf_h)), Some(backend)) =
+            (self.page_sizes.get(s.page), self.backend.as_ref())
+        {
+            let (x0, y0) = display_uv_to_pdf_point(s.u0, s.v0, pdf_w, pdf_h, self.rotation);
+            let (x1, y1) = display_uv_to_pdf_point(s.u1, s.v1, pdf_w, pdf_h, self.rotation);
+            if let Some((text, pdf_rects)) =
+                backend.select_text_between_points(s.page, x0, y0, x1, y1)
+            {
+                self.selection_rects = pdf_rects
+                    .into_iter()
+                    .map(|(rx0, ry0, rx1, ry1)| {
+                        pdf_rect_to_display_uv(rx0, ry0, rx1, ry1, pdf_w, pdf_h, self.rotation)
+                    })
+                    .collect();
+                self.selection_text = (!text.trim().is_empty()).then_some(text);
+                if let Some((u0, v0, u1, v1)) = self.selection_rects.iter().copied().reduce(
+                    |(au0, av0, au1, av1), (bu0, bv0, bu1, bv1)| {
+                        (au0.min(bu0), av0.min(bv0), au1.max(bu1), av1.max(bv1))
+                    },
+                ) {
+                    s.u0 = u0;
+                    s.v0 = v0;
+                    s.u1 = u1;
+                    s.v1 = v1;
+                }
+                self.selection = Some(s);
+                return;
+            }
+            self.selection = None;
+            return;
+        }
+        self.selection = Some(s);
     }
 
     pub fn has_selection(&self) -> bool {
@@ -288,27 +414,35 @@ impl DocumentCanvas {
     }
 
     pub fn select_all_on_page(&mut self, page: usize) {
-        if page < self.page_sizes.len() {
-            self.selection = Some(PageSelection {
-                page,
-                u0: 0.0,
-                v0: 0.0,
-                u1: 1.0,
-                v1: 1.0,
-            });
+        if page >= self.page_sizes.len() {
+            return;
         }
+        self.selection_rects.clear();
+        self.selection_text = None;
+        if let (Some(&(pdf_w, pdf_h)), Some(backend)) =
+            (self.page_sizes.get(page), self.backend.as_ref())
+        {
+            if let Some((text, pdf_rects)) = backend.select_all_text_rects(page) {
+                self.selection_rects = pdf_rects
+                    .into_iter()
+                    .map(|(rx0, ry0, rx1, ry1)| {
+                        pdf_rect_to_display_uv(rx0, ry0, rx1, ry1, pdf_w, pdf_h, self.rotation)
+                    })
+                    .collect();
+                self.selection_text = (!text.trim().is_empty()).then_some(text);
+            }
+        }
+        self.selection = Some(PageSelection {
+            page,
+            u0: 0.0,
+            v0: 0.0,
+            u1: 1.0,
+            v1: 1.0,
+        });
     }
 
     pub fn selected_text(&self) -> Option<String> {
-        let sel = self.selection?;
-        let (pdf_w, pdf_h) = *self.page_sizes.get(sel.page)?;
-        let (x0, y0) = display_uv_to_pdf_point(sel.u0, sel.v0, pdf_w, pdf_h, self.rotation);
-        let (x1, y1) = display_uv_to_pdf_point(sel.u1, sel.v1, pdf_w, pdf_h, self.rotation);
-        let text = self
-            .backend
-            .as_ref()?
-            .extract_text_in_rect(sel.page, x0, y0, x1, y1)?;
-        (!text.trim().is_empty()).then_some(text)
+        self.selection_text.clone()
     }
 
     // ---- Geometry ---------------------------------------------------------------
@@ -374,7 +508,7 @@ impl DocumentCanvas {
         dy: f32,
         viewport_w: f32,
         viewport_h: f32,
-    ) -> iced::Command<CanvasMessage> {
+    ) -> Task<CanvasMessage> {
         let rows = if self.continuous {
             0..self.row_count()
         } else {
@@ -394,21 +528,21 @@ impl DocumentCanvas {
         let new_y = (self.scroll_y.get() - dy).clamp(0.0, max_y);
         self.scroll_x.set(new_x);
         self.scroll_y.set(new_y);
-        scrollable::scroll_to(
+        operation::scroll_to(
             self.scroll_id.clone(),
             AbsoluteOffset { x: new_x, y: new_y },
         )
     }
 
     /// Scroll command that brings `page` to the top of the viewport (continuous mode only).
-    pub fn scroll_to_page(&self, page: usize) -> iced::Command<CanvasMessage> {
+    pub fn scroll_to_page(&self, page: usize) -> Task<CanvasMessage> {
         if !self.continuous || page >= self.page_count() {
-            return iced::Command::none();
+            return Task::none();
         }
         let y = (self.row_offset(self.view_mode.row_of(page)) - OUTER_PADDING).max(0.0);
         self.scroll_x.set(0.0);
         self.scroll_y.set(y);
-        scrollable::scroll_to(self.scroll_id.clone(), AbsoluteOffset { x: 0.0, y })
+        operation::scroll_to(self.scroll_id.clone(), AbsoluteOffset { x: 0.0, y })
     }
 
     /// Page whose row is at the top of the viewport for a given scroll offset.
@@ -460,7 +594,7 @@ impl DocumentCanvas {
             invert_lightness_rgba(&mut rgba);
         }
         let rendered = Arc::new(RenderedPage {
-            image_handle: image::Handle::from_pixels(w, h, rgba),
+            image_handle: image::Handle::from_rgba(w, h, rgba),
         });
         self.cache.borrow_mut().insert(page, rendered.clone());
         Some(rendered)
@@ -474,10 +608,11 @@ impl DocumentCanvas {
         highlights: &[HighlightRect],
     ) -> Element<'_, CanvasMessage> {
         let (w, h) = self.display_size(page);
-        let sel_uv = self
-            .selection
-            .filter(|s| s.page == page)
-            .map(|s| (s.u0, s.v0, s.u1, s.v1));
+        let sel_rects: Vec<(f32, f32, f32, f32)> = if self.selection.is_some_and(|s| s.page == page) {
+            self.selection_rects.clone()
+        } else {
+            Vec::new()
+        };
         let page_highlights: Vec<HighlightRect> = highlights
             .iter()
             .copied()
@@ -488,15 +623,16 @@ impl DocumentCanvas {
             Some(r) => Element::new(PageClickArea::new(
                 page,
                 text_select_active,
-                sel_uv,
+                sel_rects,
                 page_highlights,
                 image(r.image_handle.clone())
                     .width(Length::Fixed(w))
-                    .height(Length::Fixed(h)),
+                    .height(Length::Fixed(h))
+                    .content_fit(iced::ContentFit::Fill),
             )),
-            None => Space::new(Length::Fixed(w), Length::Fixed(h)).into(),
+            None => Space::new().width(Length::Fixed(w)).height(Length::Fixed(h)).into(),
         };
-        container(content).padding(1).style(theme::Container::Box).into()
+        container(content).padding(1).style(container::bordered_box).into()
     }
 
     fn row_element(
@@ -506,7 +642,7 @@ impl DocumentCanvas {
         text_select_active: bool,
         highlights: &[HighlightRect],
     ) -> Element<'_, CanvasMessage> {
-        let mut r = row![].spacing(self.page_spacing).align_items(Alignment::Center);
+        let mut r = row![].spacing(self.page_spacing).align_y(Alignment::Center);
         for p in self.row_pages(row) {
             r = r.push(self.page_element(p, render, text_select_active, highlights));
         }
@@ -525,8 +661,8 @@ impl DocumentCanvas {
             return container(iced::widget::text("No Document Loaded"))
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .center_x()
-                .center_y()
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
                 .into();
         }
 
@@ -545,22 +681,22 @@ impl DocumentCanvas {
 
         let rows = if self.continuous { 0..self.row_count() } else { window.clone() };
         let content_w = self.content_width(rows.clone(), viewport_width);
-        let mut pages = column![].spacing(self.page_spacing).align_items(Alignment::Center);
+        let mut pages = column![].spacing(self.page_spacing).align_x(Alignment::Center);
         for r in rows {
             pages = pages.push(self.row_element(r, window.contains(&r), text_select_active, highlights));
         }
 
         let content = container(pages)
             .width(Length::Fixed(content_w))
-            .center_x()
+            .center_x(Length::Fixed(content_w))
             .padding(OUTER_PADDING as u16);
         let pannable: Element<'_, CanvasMessage> =
             Element::new(PanArea::new(content, text_select_active));
         scrollable(pannable)
             .id(self.scroll_id.clone())
             .direction(scrollable::Direction::Both {
-                vertical: scrollable::Properties::new(),
-                horizontal: scrollable::Properties::new(),
+                vertical: scrollable::Scrollbar::new(),
+                horizontal: scrollable::Scrollbar::new(),
             })
             .width(Length::Fill)
             .height(Length::Fill)
@@ -587,6 +723,42 @@ fn display_uv_to_pdf_point(
     }
 }
 
+fn pdf_point_to_display_uv(
+    x: f32,
+    y: f32,
+    pdf_w: f32,
+    pdf_h: f32,
+    rotation: PageRotation,
+) -> (f32, f32) {
+    let nx = if pdf_w > 0.0 { x / pdf_w } else { 0.0 };
+    let ny = if pdf_h > 0.0 { y / pdf_h } else { 0.0 };
+    match rotation {
+        PageRotation::None => (nx, 1.0 - ny),
+        PageRotation::Degrees90 => (ny, nx),
+        PageRotation::Degrees180 => (1.0 - nx, ny),
+        PageRotation::Degrees270 => (1.0 - ny, 1.0 - nx),
+    }
+}
+
+fn pdf_rect_to_display_uv(
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    pdf_w: f32,
+    pdf_h: f32,
+    rotation: PageRotation,
+) -> (f32, f32, f32, f32) {
+    let (u0, v0) = pdf_point_to_display_uv(x0, y0, pdf_w, pdf_h, rotation);
+    let (u1, v1) = pdf_point_to_display_uv(x1, y1, pdf_w, pdf_h, rotation);
+    (
+        u0.min(u1).clamp(0.0, 1.0),
+        v0.min(v1).clamp(0.0, 1.0),
+        u0.max(u1).clamp(0.0, 1.0),
+        v0.max(v1).clamp(0.0, 1.0),
+    )
+}
+
 #[derive(Default)]
 struct PanState {
     dragging: bool,
@@ -594,16 +766,17 @@ struct PanState {
     press_pos: Option<Point>,
     cursor_pos: Option<Point>,
     last_cursor: Option<Point>,
+    pressed_button: Option<mouse::Button>,
 }
 
 struct PanArea<'a> {
-    content: Element<'a, CanvasMessage, iced::Renderer>,
+    content: Element<'a, CanvasMessage>,
     text_select_active: bool,
 }
 
 impl<'a> PanArea<'a> {
     fn new(
-        content: impl Into<Element<'a, CanvasMessage, iced::Renderer>>,
+        content: impl Into<Element<'a, CanvasMessage>>,
         text_select_active: bool,
     ) -> Self {
         Self {
@@ -613,7 +786,7 @@ impl<'a> PanArea<'a> {
     }
 }
 
-impl<'a> Widget<CanvasMessage, iced::Renderer> for PanArea<'a> {
+impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PanArea<'a> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<PanState>()
     }
@@ -630,47 +803,46 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PanArea<'a> {
         tree.diff_children(std::slice::from_ref(&self.content));
     }
 
-    fn width(&self) -> Length {
-        self.content.as_widget().width()
-    }
-
-    fn height(&self) -> Length {
-        self.content.as_widget().height()
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
     }
 
     fn layout(
-        &self,
+        &mut self,
+        tree: &mut Tree,
         renderer: &iced::Renderer,
         limits: &iced_layout::Limits,
     ) -> iced_layout::Node {
-        self.content.as_widget().layout(renderer, limits)
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
     }
 
     fn operate(
-        &self,
+        &mut self,
         tree: &mut Tree,
         layout: Layout<'_>,
         renderer: &iced::Renderer,
-        operation: &mut dyn Operation<CanvasMessage>,
+        operation: &mut dyn Operation,
     ) {
         self.content
-            .as_widget()
+            .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
     }
 
-    fn on_event(
+    fn update(
         &mut self,
         tree: &mut Tree,
-        event: Event,
+        event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         renderer: &iced::Renderer,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, CanvasMessage>,
         viewport: &Rectangle,
-    ) -> event::Status {
+    ) {
         let state = tree.state.downcast_mut::<PanState>();
-        if let Event::Mouse(me) = &event {
+        if let Event::Mouse(me) = event {
             match me {
                 mouse::Event::CursorMoved { position } => {
                     state.cursor_pos = Some(*position);
@@ -693,39 +865,56 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PanArea<'a> {
                                 }
                             }
                             state.last_cursor = Some(*position);
-                            return event::Status::Captured;
+                            shell.capture_event();
+                            return;
                         }
                     }
                 }
-                mouse::Event::ButtonPressed(mouse::Button::Left | mouse::Button::Middle)
+                mouse::Event::ButtonPressed(btn @ (mouse::Button::Left | mouse::Button::Middle | mouse::Button::Right))
                     if cursor.is_over(layout.bounds())
                         && (!self.text_select_active
-                            || matches!(me, mouse::Event::ButtonPressed(mouse::Button::Middle))) =>
+                            || matches!(btn, mouse::Button::Middle | mouse::Button::Right)) =>
                 {
                     state.dragging = true;
                     state.moved = false;
+                    state.pressed_button = Some(*btn);
                     state.press_pos = state.cursor_pos;
                     state.last_cursor = state.cursor_pos;
-                    if matches!(me, mouse::Event::ButtonPressed(mouse::Button::Middle)) {
-                        return event::Status::Captured;
+                    if matches!(btn, mouse::Button::Middle | mouse::Button::Right) {
+                        shell.capture_event();
+                        return;
                     }
                 }
-                mouse::Event::ButtonReleased(mouse::Button::Left | mouse::Button::Middle)
-                    if state.dragging =>
+                mouse::Event::ButtonReleased(btn)
+                    if state.dragging && state.pressed_button == Some(*btn) =>
                 {
                     let was_moved = state.moved;
                     state.dragging = false;
                     state.moved = false;
+                    state.pressed_button = None;
                     state.press_pos = None;
                     state.last_cursor = None;
-                    if was_moved {
-                        return event::Status::Captured;
+                    if !was_moved && *btn == mouse::Button::Middle {
+                        shell.publish(CanvasMessage::ToggleTextSelectMode);
+                        shell.capture_event();
+                        return;
+                    }
+                    if !was_moved && *btn == mouse::Button::Right {
+                        if let Some(pos) = state.cursor_pos.or_else(|| cursor.position()) {
+                            shell.publish(CanvasMessage::ContextMenuRequested(pos.x, pos.y));
+                        }
+                        shell.capture_event();
+                        return;
+                    }
+                    if was_moved || matches!(btn, mouse::Button::Middle | mouse::Button::Right) {
+                        shell.capture_event();
+                        return;
                     }
                 }
                 _ => {}
             }
         }
-        self.content.as_widget_mut().on_event(
+        self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
             layout,
@@ -734,7 +923,7 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PanArea<'a> {
             clipboard,
             shell,
             viewport,
-        )
+        );
     }
 
     fn mouse_interaction(
@@ -748,8 +937,12 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PanArea<'a> {
         let state = tree.state.downcast_ref::<PanState>();
         if state.dragging {
             mouse::Interaction::Grabbing
-        } else if !self.text_select_active && cursor.is_over(layout.bounds()) {
-            mouse::Interaction::Grab
+        } else if cursor.is_over(layout.bounds()) {
+            if self.text_select_active {
+                mouse::Interaction::Text
+            } else {
+                mouse::Interaction::Grab
+            }
         } else {
             self.content.as_widget().mouse_interaction(
                 &tree.children[0],
@@ -794,30 +987,30 @@ struct PageSelectState {
 struct PageClickArea<'a> {
     page: usize,
     text_select_active: bool,
-    selection_uv: Option<(f32, f32, f32, f32)>,
+    selection_rects: Vec<(f32, f32, f32, f32)>,
     highlights: Vec<HighlightRect>,
-    content: Element<'a, CanvasMessage, iced::Renderer>,
+    content: Element<'a, CanvasMessage>,
 }
 
 impl<'a> PageClickArea<'a> {
     fn new(
         page: usize,
         text_select_active: bool,
-        selection_uv: Option<(f32, f32, f32, f32)>,
+        selection_rects: Vec<(f32, f32, f32, f32)>,
         highlights: Vec<HighlightRect>,
-        content: impl Into<Element<'a, CanvasMessage, iced::Renderer>>,
+        content: impl Into<Element<'a, CanvasMessage>>,
     ) -> Self {
         Self {
             page,
             text_select_active,
-            selection_uv,
+            selection_rects,
             highlights,
             content: content.into(),
         }
     }
 }
 
-impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
+impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PageClickArea<'a> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<PageSelectState>()
     }
@@ -834,33 +1027,32 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
         tree.diff_children(std::slice::from_ref(&self.content));
     }
 
-    fn width(&self) -> Length {
-        self.content.as_widget().width()
-    }
-
-    fn height(&self) -> Length {
-        self.content.as_widget().height()
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
     }
 
     fn layout(
-        &self,
+        &mut self,
+        tree: &mut Tree,
         renderer: &iced::Renderer,
         limits: &iced_layout::Limits,
     ) -> iced_layout::Node {
-        self.content.as_widget().layout(renderer, limits)
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
     }
 
-    fn on_event(
+    fn update(
         &mut self,
         tree: &mut Tree,
-        event: Event,
+        event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         renderer: &iced::Renderer,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, CanvasMessage>,
         viewport: &Rectangle,
-    ) -> event::Status {
+    ) {
         let state = tree.state.downcast_mut::<PageSelectState>();
         let b = layout.bounds();
         if (self.text_select_active || state.selecting) && b.width > 0.0 && b.height > 0.0 {
@@ -874,7 +1066,8 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
                         state.start_px = Some(local);
                         state.dragged = false;
                         shell.publish(CanvasMessage::SelectionUpdated(None));
-                        return event::Status::Captured;
+                        shell.capture_event();
+                        return;
                     }
                 }
                 Event::Mouse(mouse::Event::CursorMoved { .. }) if state.selecting => {
@@ -897,15 +1090,16 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
                                 shell.publish(CanvasMessage::SelectionUpdated(Some(
                                     PageSelection {
                                         page: self.page,
-                                        u0: u0.min(u1),
-                                        v0: v0.min(v1),
-                                        u1: u0.max(u1),
-                                        v1: v0.max(v1),
+                                        u0,
+                                        v0,
+                                        u1,
+                                        v1,
                                     },
                                 )));
                             }
                         }
-                        return event::Status::Captured;
+                        shell.capture_event();
+                        return;
                     }
                 }
                 Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
@@ -926,7 +1120,8 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
                             });
                         }
                     }
-                    return event::Status::Captured;
+                    shell.capture_event();
+                    return;
                 }
                 _ => {}
             }
@@ -938,11 +1133,12 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
                         u: (local.x / b.width).clamp(0.0, 1.0),
                         v: (local.y / b.height).clamp(0.0, 1.0),
                     });
-                    return event::Status::Captured;
+                    shell.capture_event();
+                    return;
                 }
             }
         }
-        self.content.as_widget_mut().on_event(
+        self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
             layout,
@@ -951,7 +1147,7 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
             clipboard,
             shell,
             viewport,
-        )
+        );
     }
 
     fn mouse_interaction(
@@ -994,7 +1190,7 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
             cursor,
             viewport,
         );
-        if !self.highlights.is_empty() || self.selection_uv.is_some() {
+        if !self.highlights.is_empty() || !self.selection_rects.is_empty() {
             let b = layout.bounds();
             renderer.with_layer(*viewport, |renderer| {
                 for hl in &self.highlights {
@@ -1007,9 +1203,13 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
                     renderer.fill_quad(
                         Quad {
                             bounds: rect,
-                            border_radius: 0.0.into(),
-                            border_width: 1.0,
-                            border_color: Color::from_rgba(0.90, 0.68, 0.05, 0.70),
+                            border: Border {
+                                color: Color::from_rgba(0.90, 0.68, 0.05, 0.70),
+                                width: 1.0,
+                                radius: 0.0.into(),
+                            },
+                            shadow: Shadow::default(),
+                            snap: true,
                         },
                         Background::Color(Color::from_rgba(1.0, 0.85, 0.15, 0.34)),
                     );
@@ -1022,15 +1222,15 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
                                     width: 6.0,
                                     height: 6.0,
                                 },
-                                border_radius: 0.0.into(),
-                                border_width: 0.0,
-                                border_color: Color::TRANSPARENT,
+                                border: Border::default(),
+                                shadow: Shadow::default(),
+                                snap: true,
                             },
                             Background::Color(Color::from_rgb(0.95, 0.55, 0.05)),
                         );
                     }
                 }
-                if let Some((u0, v0, u1, v1)) = self.selection_uv {
+                for &(u0, v0, u1, v1) in &self.selection_rects {
                     let rect = Rectangle {
                         x: b.x + u0 * b.width,
                         y: b.y + v0 * b.height,
@@ -1040,11 +1240,11 @@ impl<'a> Widget<CanvasMessage, iced::Renderer> for PageClickArea<'a> {
                     renderer.fill_quad(
                         Quad {
                             bounds: rect,
-                            border_radius: 0.0.into(),
-                            border_width: 1.0,
-                            border_color: Color::from_rgba(0.20, 0.55, 1.0, 0.75),
+                            border: Border::default(),
+                            shadow: Shadow::default(),
+                            snap: true,
                         },
-                        Background::Color(Color::from_rgba(0.20, 0.55, 1.0, 0.28)),
+                        Background::Color(Color::from_rgba(0.20, 0.52, 0.96, 0.32)),
                     );
                 }
             });
@@ -1180,5 +1380,61 @@ mod tests {
 
         canvas.set_selection(None);
         assert!(!canvas.has_selection());
+    }
+
+    #[test]
+    fn sticky_fit_mode_rescales_on_viewport_change_and_clears_on_manual_zoom() {
+        let mut canvas = DocumentCanvas::new(12.0);
+        canvas.page_sizes = vec![(612.0, 792.0)];
+
+        canvas.fit_width(0, 800.0);
+        assert_eq!(canvas.zoom_mode(), ZoomMode::FitWidth);
+        let initial_w_scale = canvas.scale;
+        assert!(canvas.apply_fit_mode(0, 1200.0, 800.0));
+        assert!(canvas.scale > initial_w_scale);
+
+        canvas.fit_page(0, 1200.0, 800.0);
+        assert_eq!(canvas.zoom_mode(), ZoomMode::FitPage);
+        let initial_p_scale = canvas.scale;
+        assert!(canvas.apply_fit_mode(0, 1200.0, 1100.0));
+        assert!(canvas.scale > initial_p_scale);
+
+        canvas.zoom_in();
+        assert_eq!(canvas.zoom_mode(), ZoomMode::Custom);
+        let custom_scale = canvas.scale;
+        assert!(!canvas.apply_fit_mode(0, 600.0, 500.0));
+        assert!((canvas.scale - custom_scale).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn live_fit_mode_updates_scale_without_clearing_cache() {
+        let mut canvas = DocumentCanvas::new(12.0);
+        canvas.page_sizes = vec![(612.0, 792.0)];
+        canvas.fit_width(0, 800.0);
+        let s1 = canvas.scale;
+        assert!(canvas.apply_fit_mode_live(0, 1000.0, 800.0));
+        assert!((canvas.scale - s1).abs() > 0.001);
+        assert_eq!(canvas.zoom_mode(), ZoomMode::FitWidth);
+    }
+
+    #[test]
+    fn pdf_point_to_display_uv_round_trips_all_rotations() {
+        let (pdf_w, pdf_h) = (612.0_f32, 792.0_f32);
+        for rot in [
+            PageRotation::None,
+            PageRotation::Degrees90,
+            PageRotation::Degrees180,
+            PageRotation::Degrees270,
+        ] {
+            for (u, v) in [(0.15_f32, 0.25_f32), (0.8_f32, 0.6_f32)] {
+                let (x, y) = display_uv_to_pdf_point(u, v, pdf_w, pdf_h, rot);
+                let (ru, rv) = pdf_point_to_display_uv(x, y, pdf_w, pdf_h, rot);
+                assert!((ru - u).abs() < 1e-4, "rot={:?} u={} ru={}", rot, u, ru);
+                assert!((rv - v).abs() < 1e-4, "rot={:?} v={} rv={}", rot, v, rv);
+            }
+            let (u0, v0, u1, v1) =
+                pdf_rect_to_display_uv(100.0, 200.0, 300.0, 400.0, pdf_w, pdf_h, rot);
+            assert!(u0 <= u1 && v0 <= v1);
+        }
     }
 }
