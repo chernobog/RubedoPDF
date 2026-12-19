@@ -6,7 +6,7 @@ use std::path::PathBuf;
 #[command(
     name = "rubedopdf",
     author = "Chernobog",
-    version = "0.1.1",
+    version = "0.2.0",
     about = "A fast, lightweight tabbed PDF viewer in pure Rust."
 )]
 pub struct CliArgs {

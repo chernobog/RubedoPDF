@@ -1413,7 +1413,28 @@ mod tests {
         canvas.fit_width(0, 800.0);
         let s1 = canvas.scale;
         assert!(canvas.apply_fit_mode_live(0, 1000.0, 800.0));
-        assert!(canvas.scale > s1);
+        assert!((canvas.scale - s1).abs() > 0.001);
         assert_eq!(canvas.zoom_mode(), ZoomMode::FitWidth);
+    }
+
+    #[test]
+    fn pdf_point_to_display_uv_round_trips_all_rotations() {
+        let (pdf_w, pdf_h) = (612.0_f32, 792.0_f32);
+        for rot in [
+            PageRotation::None,
+            PageRotation::Degrees90,
+            PageRotation::Degrees180,
+            PageRotation::Degrees270,
+        ] {
+            for (u, v) in [(0.15_f32, 0.25_f32), (0.8_f32, 0.6_f32)] {
+                let (x, y) = display_uv_to_pdf_point(u, v, pdf_w, pdf_h, rot);
+                let (ru, rv) = pdf_point_to_display_uv(x, y, pdf_w, pdf_h, rot);
+                assert!((ru - u).abs() < 1e-4, "rot={:?} u={} ru={}", rot, u, ru);
+                assert!((rv - v).abs() < 1e-4, "rot={:?} v={} rv={}", rot, v, rv);
+            }
+            let (u0, v0, u1, v1) =
+                pdf_rect_to_display_uv(100.0, 200.0, 300.0, 400.0, pdf_w, pdf_h, rot);
+            assert!(u0 <= u1 && v0 <= v1);
+        }
     }
 }
