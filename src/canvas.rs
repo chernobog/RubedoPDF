@@ -98,10 +98,18 @@ pub enum CanvasMessage {
     SelectionUpdated(Option<PageSelection>),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoomMode {
+    Custom,
+    FitWidth,
+    FitPage,
+}
+
 pub struct DocumentCanvas {
     backend: Option<Arc<PdfDocumentBackend>>,
     pub page_sizes: Vec<(f32, f32)>,
     pub scale: f32,
+    zoom_mode: ZoomMode,
     view_mode: ViewMode,
     continuous: bool,
     pub page_spacing: f32,
@@ -121,6 +129,7 @@ impl DocumentCanvas {
             backend: None,
             page_sizes: Vec::new(),
             scale: 1.0,
+            zoom_mode: ZoomMode::Custom,
             view_mode: ViewMode::Single,
             continuous: true,
             page_spacing: spacing,
@@ -183,7 +192,12 @@ impl DocumentCanvas {
         self.continuous = continuous;
     }
 
+    pub fn zoom_mode(&self) -> ZoomMode {
+        self.zoom_mode
+    }
+
     pub fn set_zoom(&mut self, scale: f32) {
+        self.zoom_mode = ZoomMode::Custom;
         self.scale = scale.clamp(0.1, 10.0);
         self.invalidate();
     }
@@ -212,7 +226,12 @@ impl DocumentCanvas {
             + PAGE_BORDER * (count as f32)
             + self.page_spacing * (count.saturating_sub(1) as f32);
         let available_w = (viewport_width - chrome).max(100.0);
-        self.set_zoom(available_w / page_w_sum);
+        self.zoom_mode = ZoomMode::FitWidth;
+        let new_scale = (available_w / page_w_sum).clamp(0.1, 10.0);
+        if (new_scale - self.scale).abs() > 0.002 {
+            self.scale = new_scale;
+            self.invalidate();
+        }
     }
 
     /// Fits the current row's pages entirely inside `(viewport_width, viewport_height)`.
@@ -238,7 +257,24 @@ impl DocumentCanvas {
         let available_h = (viewport_height - OUTER_PADDING * 2.0 - PAGE_BORDER).max(100.0);
         let scale_x = available_w / page_w_sum;
         let scale_y = available_h / max_h;
-        self.set_zoom(scale_x.min(scale_y));
+        self.zoom_mode = ZoomMode::FitPage;
+        let new_scale = scale_x.min(scale_y).clamp(0.1, 10.0);
+        if (new_scale - self.scale).abs() > 0.002 {
+            self.scale = new_scale;
+            self.invalidate();
+        }
+    }
+
+    /// Re-applies the active sticky fit mode (`FitWidth` or `FitPage`) for the given viewport.
+    /// Returns `true` if the zoom scale changed.
+    pub fn apply_fit_mode(&mut self, current_page: usize, viewport_w: f32, viewport_h: f32) -> bool {
+        let prev = self.scale;
+        match self.zoom_mode {
+            ZoomMode::FitWidth => self.fit_width(current_page, viewport_w),
+            ZoomMode::FitPage => self.fit_page(current_page, viewport_w, viewport_h),
+            ZoomMode::Custom => return false,
+        }
+        (self.scale - prev).abs() > 0.002
     }
 
     pub fn set_search_query(&mut self, query: Option<String>) {
@@ -1193,5 +1229,29 @@ mod tests {
 
         canvas.set_selection(None);
         assert!(!canvas.has_selection());
+    }
+
+    #[test]
+    fn sticky_fit_mode_rescales_on_viewport_change_and_clears_on_manual_zoom() {
+        let mut canvas = DocumentCanvas::new(12.0);
+        canvas.page_sizes = vec![(612.0, 792.0)];
+
+        canvas.fit_width(0, 800.0);
+        assert_eq!(canvas.zoom_mode(), ZoomMode::FitWidth);
+        let initial_w_scale = canvas.scale;
+        assert!(canvas.apply_fit_mode(0, 1200.0, 800.0));
+        assert!(canvas.scale > initial_w_scale);
+
+        canvas.fit_page(0, 1200.0, 800.0);
+        assert_eq!(canvas.zoom_mode(), ZoomMode::FitPage);
+        let initial_p_scale = canvas.scale;
+        assert!(canvas.apply_fit_mode(0, 1200.0, 1100.0));
+        assert!(canvas.scale > initial_p_scale);
+
+        canvas.zoom_in();
+        assert_eq!(canvas.zoom_mode(), ZoomMode::Custom);
+        let custom_scale = canvas.scale;
+        assert!(!canvas.apply_fit_mode(0, 600.0, 500.0));
+        assert!((canvas.scale - custom_scale).abs() < f32::EPSILON);
     }
 }

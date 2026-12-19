@@ -79,7 +79,7 @@ impl Default for AppSettings {
             document_view: DocumentViewSettings {
                 zoom_factor: 1.1,
                 page_spacing: 8.0,
-                default_scale_mode: 0, // ScaleFactor
+                default_scale_mode: 1, // 1 = FitWidth, 2 = FitPage, 0 = ScaleFactor
                 default_scale_factor: 1.0,
                 default_continuous: true,
                 invert_lightness: false,

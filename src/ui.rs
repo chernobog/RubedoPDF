@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-use crate::canvas::{CanvasMessage, DocumentCanvas, HighlightRect, PageSelection};
+use crate::canvas::{CanvasMessage, DocumentCanvas, HighlightRect, PageSelection, ZoomMode};
 use crate::db::{Annotation, Bookmark, DatabaseManager, PerFileSettings, TabState};
 use crate::icons::{toolbar_icon, IconKind};
 use crate::layout::ViewMode;
@@ -159,6 +159,7 @@ struct PresentationSnapshot {
     view_mode: ViewMode,
     continuous: bool,
     scale: f32,
+    zoom_mode: ZoomMode,
     sidebar_visible: bool,
     fullscreen: bool,
 }
@@ -255,6 +256,7 @@ pub enum Message {
     UiScaleUp,
     UiScaleDown,
     SetUiScale(f64),
+    SetDefaultScaleMode(usize),
     CanvasAction(CanvasMessage),
     ToggleHud(String),
     HudInputChanged(String),
@@ -1219,17 +1221,35 @@ impl RpdfApp {
                 "Zoom in (+)",
             ),
             Self::tip(
-                button(toolbar_icon(IconKind::FitWidth, false))
-                    .padding([5, 7])
-                    .style(Self::style_secondary)
-                    .on_press(Message::FitWidth),
+                button(toolbar_icon(
+                    IconKind::FitWidth,
+                    active_tab.map(|t| t.canvas.zoom_mode()) == Some(ZoomMode::FitWidth),
+                ))
+                .padding([5, 7])
+                .style(
+                    if active_tab.map(|t| t.canvas.zoom_mode()) == Some(ZoomMode::FitWidth) {
+                        Self::style_sidebar_btn_active
+                    } else {
+                        Self::style_secondary
+                    },
+                )
+                .on_press(Message::FitWidth),
                 "Fit width (Ctrl+3)",
             ),
             Self::tip(
-                button(toolbar_icon(IconKind::FitPage, false))
-                    .padding([5, 7])
-                    .style(Self::style_secondary)
-                    .on_press(Message::FitPage),
+                button(toolbar_icon(
+                    IconKind::FitPage,
+                    active_tab.map(|t| t.canvas.zoom_mode()) == Some(ZoomMode::FitPage),
+                ))
+                .padding([5, 7])
+                .style(
+                    if active_tab.map(|t| t.canvas.zoom_mode()) == Some(ZoomMode::FitPage) {
+                        Self::style_sidebar_btn_active
+                    } else {
+                        Self::style_secondary
+                    },
+                )
+                .on_press(Message::FitPage),
                 "Fit page (Ctrl+2)",
             ),
             sep(),
@@ -1860,7 +1880,10 @@ impl RpdfApp {
                 let initial_page = pfs
                     .as_ref()
                     .map(|s| Self::apply_per_file_settings(&mut canvas, s))
-                    .unwrap_or(0);
+                    .unwrap_or_else(|| {
+                        self.apply_default_zoom_to_canvas(&mut canvas, 0);
+                        0
+                    });
 
                 let bookmarks = self.db.as_ref()
                     .and_then(|db_mgr| db_mgr.load_bookmarks(&path.to_string_lossy().to_string()).ok())
@@ -2061,6 +2084,8 @@ impl RpdfApp {
                             tab.canvas.fit_page(tab.current_page, vw, vh);
                         }
                     }
+                } else {
+                    return self.reapply_active_fit_mode();
                 }
             }
             Message::FileHovered => {
@@ -2128,6 +2153,7 @@ impl RpdfApp {
                     .find(|&s| s > cur + 1e-6)
                     .unwrap_or(crate::settings::UI_SCALE_MAX);
                 self.apply_ui_scale(next);
+                return self.reapply_active_fit_mode();
             }
             Message::UiScaleDown => {
                 let cur = self.settings.main_window.clamped_ui_scale();
@@ -2137,14 +2163,27 @@ impl RpdfApp {
                     .rfind(|&s| s < cur - 1e-6)
                     .unwrap_or(crate::settings::UI_SCALE_MIN);
                 self.apply_ui_scale(prev);
+                return self.reapply_active_fit_mode();
             }
             Message::SetUiScale(s) => {
                 self.apply_ui_scale(s);
+                return self.reapply_active_fit_mode();
+            }
+            Message::SetDefaultScaleMode(mode) => {
+                self.settings.document_view.default_scale_mode = mode;
+                let _ = self.settings.save(&self.settings_path);
+                return match mode {
+                    1 => self.update(Message::FitWidth),
+                    2 => self.update(Message::FitPage),
+                    _ => self.update(Message::ZoomActual),
+                };
             }
             Message::SetViewMode(mode) => {
+                let (vw, vh) = self.viewport_size();
                 if let Some(idx) = self.active_tab_index {
                     if let Some(tab) = self.tabs.get_mut(idx) {
                         tab.canvas.set_view_mode(mode);
+                        tab.canvas.apply_fit_mode(tab.current_page, vw, vh);
                     }
                 }
                 self.save_session();
@@ -2565,16 +2604,20 @@ impl RpdfApp {
                 }
             }
             Message::RotateRight => {
+                let (vw, vh) = self.viewport_size();
                 if let Some(idx) = self.active_tab_index {
                     if let Some(tab) = self.tabs.get_mut(idx) {
                         tab.canvas.rotate_right();
+                        tab.canvas.apply_fit_mode(tab.current_page, vw, vh);
                     }
                 }
             }
             Message::RotateLeft => {
+                let (vw, vh) = self.viewport_size();
                 if let Some(idx) = self.active_tab_index {
                     if let Some(tab) = self.tabs.get_mut(idx) {
                         tab.canvas.rotate_left();
+                        tab.canvas.apply_fit_mode(tab.current_page, vw, vh);
                     }
                 }
             }
@@ -2655,9 +2698,11 @@ impl RpdfApp {
             }
             Message::ToggleToolbar => {
                 self.toolbar_visible = !self.toolbar_visible;
+                return self.reapply_active_fit_mode();
             }
             Message::ToggleSidebar => {
                 self.sidebar_visible = !self.sidebar_visible;
+                return self.reapply_active_fit_mode();
             }
             Message::ToggleFullscreen => {
                 if self.presentation.is_some() {
@@ -2676,11 +2721,16 @@ impl RpdfApp {
                 if let Some(snap) = self.presentation.take() {
                     self.sidebar_visible = snap.sidebar_visible;
                     self.fullscreen = snap.fullscreen;
+                    let (vw, vh) = self.viewport_size();
                     if let Some(idx) = self.active_tab_index {
                         if let Some(tab) = self.tabs.get_mut(idx) {
                             tab.canvas.set_view_mode(snap.view_mode);
                             tab.canvas.set_continuous(snap.continuous);
-                            tab.canvas.set_zoom(snap.scale);
+                            match snap.zoom_mode {
+                                ZoomMode::FitWidth => tab.canvas.fit_width(tab.current_page, vw),
+                                ZoomMode::FitPage => tab.canvas.fit_page(tab.current_page, vw, vh),
+                                ZoomMode::Custom => tab.canvas.set_zoom(snap.scale),
+                            }
                         }
                     }
                     let mode = if self.fullscreen {
@@ -2701,6 +2751,7 @@ impl RpdfApp {
                         view_mode: tab.canvas.view_mode(),
                         continuous: tab.canvas.is_continuous(),
                         scale: tab.canvas.scale(),
+                        zoom_mode: tab.canvas.zoom_mode(),
                         sidebar_visible: self.sidebar_visible,
                         fullscreen: self.fullscreen,
                     };
@@ -3478,6 +3529,20 @@ impl RpdfApp {
                 );
             }
 
+            let cur_default_zoom = self.settings.document_view.default_scale_mode;
+            let mut default_zoom_row = row![text("Default zoom:").size(13.0).width(Length::Fixed(105.0))]
+                .spacing(6)
+                .align_y(Alignment::Center);
+            for (label, mode_id) in [("Fit Width", 1usize), ("Fit Page", 2usize), ("100%", 0usize)] {
+                let active = cur_default_zoom == mode_id;
+                default_zoom_row = default_zoom_row.push(
+                    button(text(label).size(12.0))
+                        .padding([4, 10])
+                        .style(if active { Self::style_primary } else { Self::style_secondary })
+                        .on_press(Message::SetDefaultScaleMode(mode_id)),
+                );
+            }
+
             let content = column![
                 title_row("Preferences"),
                 section_hdr("Appearance"),
@@ -3487,6 +3552,7 @@ impl RpdfApp {
                     .size(16)
                     .text_size(13),
                 section_hdr("Reading Defaults"),
+                default_zoom_row,
                 checkbox(self.settings.document_view.default_continuous).label("Continuous scroll by default").on_toggle(|_| Message::ToggleDefaultContinuous)
                     .size(16)
                     .text_size(13),
@@ -3782,8 +3848,8 @@ impl RpdfApp {
                 E::item("Zoom In", "+", Message::ZoomIn),
                 E::item("Zoom Out", "-", Message::ZoomOut),
                 E::item("Actual Size", "Ctrl+1", Message::ZoomActual),
-                E::item("Fit Page", "Ctrl+2", Message::FitPage),
-                E::item("Fit Width", "Ctrl+3", Message::FitWidth),
+                E::check("Fit Page", "Ctrl+2", self.active_tab().map(|t| t.canvas.zoom_mode()) == Some(ZoomMode::FitPage), Message::FitPage),
+                E::check("Fit Width", "Ctrl+3", self.active_tab().map(|t| t.canvas.zoom_mode()) == Some(ZoomMode::FitWidth), Message::FitWidth),
                 E::Separator,
                 E::check("Invert Lightness", "Ctrl+I", self.settings.document_view.invert_lightness, Message::ToggleInvertLightness),
                 E::Separator,
@@ -3927,6 +3993,33 @@ impl RpdfApp {
         };
         let vh = (self.window_size.1 - chrome_h).max(200.0);
         (vw, vh)
+    }
+
+    fn apply_default_zoom_to_canvas(&self, canvas: &mut DocumentCanvas, current_page: usize) {
+        let (vw, vh) = self.viewport_size();
+        match self.settings.document_view.default_scale_mode {
+            1 => canvas.fit_width(current_page, vw),
+            2 => canvas.fit_page(current_page, vw, vh),
+            _ => canvas.set_zoom(self.settings.document_view.default_scale_factor as f32),
+        }
+    }
+
+    fn reapply_active_fit_mode(&mut self) -> Task<Message> {
+        let (vw, vh) = self.viewport_size();
+        let changed = if let Some(idx) = self.active_tab_index {
+            if let Some(tab) = self.tabs.get_mut(idx) {
+                tab.canvas.apply_fit_mode(tab.current_page, vw, vh)
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if changed {
+            self.scroll_to_active_page()
+        } else {
+            Task::none()
+        }
     }
 
     /// Single entry point for page changes: clamps, syncs the page box, scrolls the
