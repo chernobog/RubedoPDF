@@ -271,7 +271,7 @@ impl PdfDocumentBackend {
         for idx in lo..=hi {
             if let Ok(ch) = chars.get(idx) {
                 if let Some(c) = ch.unicode_char() {
-                    if c != '\0' {
+                    if c != '\0' && c != '\u{FFFE}' {
                         extracted.push(c);
                     }
                 }
@@ -720,11 +720,11 @@ mod tests {
 
     #[test]
     fn reflow_copied_text_unwraps_lines_and_dehyphenates() {
-        let sample = "High King David signed the Treaty of Concord in the\r\n1970s, creating what has become the modern-day Parlia-\r\nment of Dreams.\r\n\r\nSecond paragraph starts here\nand continues on the next line.";
+        let sample = "High King David signed the Treaty of Concord in the\r\n1970s, creating what has become the modern-day Parlia-\r\nment of Dream\u{00AD}ing and Dream\u{2011}\ning.\r\n\r\nSecond paragraph starts here\nand continues on the next line.";
         let out = super::reflow_copied_text(sample);
         assert_eq!(
             out,
-            "High King David signed the Treaty of Concord in the 1970s, creating what has become the modern-day Parliament of Dreams.\n\nSecond paragraph starts here and continues on the next line."
+            "High King David signed the Treaty of Concord in the 1970s, creating what has become the modern-day Parliament of Dreaming and Dreaming.\n\nSecond paragraph starts here and continues on the next line."
         );
     }
 }
@@ -732,7 +732,11 @@ mod tests {
 /// Reflows PDF-extracted text by unwrapping hard column line breaks and de-hyphenating
 /// split words while preserving paragraph breaks.
 pub fn reflow_copied_text(raw: &str) -> String {
-    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let normalized = raw
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\u{00AD}', "")
+        .replace('\u{FFFE}', "");
     let lines: Vec<&str> = normalized.lines().map(|l| l.trim_end()).collect();
     let non_empty: Vec<usize> = lines
         .iter()
@@ -760,7 +764,10 @@ pub fn reflow_copied_text(raw: &str) -> String {
         }
 
         if !out.is_empty() && !out.ends_with('\n') {
-            let ends_hyphen = out.ends_with('-') || out.ends_with('\u{00AD}') || out.ends_with('\u{2010}');
+            let ends_hyphen = out
+                .chars()
+                .last()
+                .is_some_and(|c| matches!(c, '-' | '\u{2010}' | '\u{2011}' | '\u{2012}' | '\u{2212}'));
             let starts_lower = line.chars().next().is_some_and(|c| c.is_lowercase());
             if ends_hyphen && starts_lower {
                 out.pop();
