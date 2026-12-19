@@ -1828,11 +1828,27 @@ impl RpdfApp {
     fn update_inner(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::TriggerFilePicker => {
+                let start_dir = self
+                    .settings
+                    .main_window
+                    .last_open_dir
+                    .as_deref()
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_dir())
+                    .or_else(|| {
+                        self.active_tab()
+                            .and_then(|t| t.path.parent().map(PathBuf::from))
+                            .filter(|p| p.is_dir())
+                    });
                 return Task::perform(
                     async move {
-                        rfd::AsyncFileDialog::new()
+                        let mut dialog = rfd::AsyncFileDialog::new()
                             .set_title("Open PDF Document")
-                            .add_filter("PDF files", &["pdf"])
+                            .add_filter("PDF files", &["pdf"]);
+                        if let Some(dir) = start_dir {
+                            dialog = dialog.set_directory(dir);
+                        }
+                        dialog
                             .pick_file()
                             .await
                             .map(|handle| handle.path().to_owned())
@@ -1863,6 +1879,13 @@ impl RpdfApp {
                 self.password_prompt_path = None;
                 self.password_input.clear();
                 self.password_error = None;
+                if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
+                    let dir_str = parent.to_string_lossy().to_string();
+                    if self.settings.main_window.last_open_dir.as_deref() != Some(dir_str.as_str()) {
+                        self.settings.main_window.last_open_dir = Some(dir_str);
+                        let _ = self.settings.save(&self.settings_path);
+                    }
+                }
                 // Prevent opening duplicate tabs
                 for (idx, tab) in self.tabs.iter().enumerate() {
                     if tab.path == path {

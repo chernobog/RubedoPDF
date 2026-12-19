@@ -47,6 +47,8 @@ pub struct MainWindowSettings {
     pub ui_scale: f64,
     #[serde(default = "default_true")]
     pub show_file_path_in_status: bool,
+    #[serde(default)]
+    pub last_open_dir: Option<String>,
 }
 
 impl MainWindowSettings {
@@ -93,6 +95,7 @@ impl Default for AppSettings {
                 light_theme: false,
                 ui_scale: 1.0,
                 show_file_path_in_status: true,
+                last_open_dir: None,
             },
         }
     }
