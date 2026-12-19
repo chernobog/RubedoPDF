@@ -1,36 +1,33 @@
-# rubedopdf
+# RubedoPDF (`rubedopdf`)
 
 A fast, lightweight, keyboard-friendly PDF reader written in pure Rust, inspired by **SumatraPDF** and **qpdfview**.
 
-Built with [`iced`](https://github.com/iced-rs/iced) (0.10), [`pdfium-render`](https://github.com/ajrcarey/pdfium-render), and SQLite (`rusqlite`).
+Built with [`iced`](https://github.com/iced-rs/iced) (`0.14`), [`pdfium-render`](https://github.com/ajrcarey/pdfium-render), and SQLite (`rusqlite`).
 
 ## Features
 
 - **SumatraPDF-style View Modes**: Single Page (`Ctrl+6`), Facing (`Ctrl+7`), and Book View (`Ctrl+8`), each with an independent Continuous scroll toggle (`C`).
-- **Dark-First UI + Optional Light Theme**: Dark UI by default with an optional Light UI theme (`View -> Light UI Theme`, persisted in `config.toml`).
-- **Crisp Vector UI Scaling**: Scale the entire interface (menus, tabs, toolbar, sidebar, dialogs) via `View -> UI Scale Larger / Smaller / Reset` (`Ctrl+Alt+=` / `-` / `0`) or Command Palette presets (`100%`–`200%`), persisted in `config.toml`.
-- **qpdfview-style Invert Lightness (`Ctrl+I`)**: Inverts HSL lightness on rendered PDF pages so white paper becomes black and black text becomes white while preserving color hues.
-- **Multi-Tab & Session Persistence**: Open multiple PDFs in tabs, restore open tabs and per-file reading positions (page, zoom, view mode, rotation) across restarts, and access Recent Documents from the File menu or Welcome screen.
-- **Opaque Floating Menu Bar**: Classic `File / Edit / View / Tabs / Bookmarks / Help` menus with hover switching and shortcut hints.
-- **Collapsible Document Outline & Bookmarks**: Sidebar with hierarchical Table of Contents and per-document bookmarks.
-- **Fast Search & Command Palette**: `Ctrl+F` / `F3` / `Shift+F3` wrapping text search, plus a `:` / `/` Command Palette for quick page jumps, search, and commands.
-- **Document Properties (`Ctrl+D`)**: Displays PDFium metadata, file size, page count, and page dimensions.
-- **CLI & Drag-and-Drop Support**: Launch directly with `rubedopdf document.pdf` or `rubedopdf document.pdf#5` to jump to page 5, or drag-and-drop a `.pdf` file onto the window.
-- **Reload & Auto-Reload (`R`)**: Press `R` (or `Ctrl+R`) to reload a modified PDF in place, or let `rubedopdf` automatically refresh when the active file changes on disk.
-- **Password-Protected PDFs**: Prompts with a masked password dialog when opening encrypted PDFs.
-- **Clickable Page Links**: Click internal PDF cross-references to jump to target pages, or click `http://` / `https://` links to open them in your browser.
-- **Text Selection & Copy (`Ctrl+C`)**: Hold `Shift+Drag` (or toggle **Edit → Text Select Mode**) to select text on a page, `Ctrl+A` to select the current page, and `Ctrl+C` to copy to the clipboard.
-- **Annotations & Highlights (`Ctrl+H` / `Ctrl+M`)**: Highlight selected regions (`Ctrl+H`) or attach sticky notes (`Ctrl+M`), persisted non-destructively in SQLite and listed in the sidebar.
+- **Sticky Auto-Fit & Smooth Live Resize**: `Fit Width` (`Ctrl+3`, default for new documents) and `Fit Page` (`Ctrl+2`) automatically rescale when resizing the window or toggling sidebars, using GPU-scaled live preview with debounced crisp re-rasterization.
+- **Dark-First UI, Light Theme & Reading Tints**: Dark UI by default with an optional Light UI theme, **Invert Lightness (`Ctrl+I`)** for dark-mode pages, and **Sepia Warm-Paper Tint** (`#F4ECD8` paper / `#2A221A` ink) — configurable in **Preferences (`Ctrl+,`)**.
+- **Crisp Vector UI Scaling**: Scale the entire interface (`80%`–`250%`) via `Ctrl+Alt+=` / `-` / `0`, Preferences, or the Command Palette, persisted in `config.toml`.
+- **Multi-Tab, Session Persistence & Single-Instance IPC**: Open multiple PDFs in tabs, middle-click a tab to close, reopen closed tabs (`Ctrl+Shift+T`), restore open tabs and per-file reading positions, remember the last opened directory, and forward new files to an existing window with `--unique` or `--instance <name>`.
+- **Opaque Floating Menu Bar & Right-Click Context Menu**: Classic `File / Edit / View / Tabs / Bookmarks / Help` menus (`F10` keyboard navigation) plus a context-aware right-click menu on the PDF viewport.
+- **Back / Forward Navigation History**: Jump to outline chapters, bookmarks, or internal links and press `Alt+Left` / `Alt+Right` to navigate back and forward.
+- **True Character-Stream Text Selection & Smart Copy**: Middle-click on the page to toggle **Pan ↔ Text Select** (or hold `Shift+Drag` anytime, double-click to select a word, `Ctrl+A` for the page). Right-drag and middle-drag pan anytime. Copied text (`Ctrl+C`) automatically unwraps column line breaks and de-hyphenates split words (toggleable in Preferences).
+- **Highlights, Sticky Notes & Markdown Export**: Highlight selected text (`Ctrl+H`) or attach sticky notes (`Ctrl+M`), persisted non-destructively in SQLite, and export bookmarks & annotations via **File → Export Annotations (Markdown)...**.
+- **Printing, Presentation Mode & More**: Native printing (`Ctrl+P`), Presentation Mode (`F5`), password-protected PDF support, clickable internal/external links, drag-and-drop opening, and manual/auto-reload (`R`).
 
-## Keyboard Shortcuts
+## Keyboard & Mouse Shortcuts
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+O` | Open PDF file |
+| `Ctrl+O` | Open PDF file (remembers last directory) |
 | `R` / `Ctrl+R` | Reload active document |
-| `Ctrl+W` / `Ctrl+Q` | Close active tab / Exit |
+| `Ctrl+W` / `Middle-click tab` | Close active tab |
+| `Ctrl+Q` | Exit |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / Previous tab |
 | `Ctrl+Shift+T` | Reopen closed tab |
+| `Alt+Left` / `Alt+Right` | Navigate Back / Forward in jump history |
 | `Ctrl+F` / `F3` / `Shift+F3` | Find / Find Next / Find Previous |
 | `Ctrl+G` | Focus Go-to-Page input |
 | `Ctrl+D` | Document Properties |
@@ -38,9 +35,11 @@ Built with [`iced`](https://github.com/iced-rs/iced) (0.10), [`pdfium-render`](h
 | `Ctrl+,` | Preferences |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Actual Size / Fit Page / Fit Width |
 | `+` / `-` / `0` / `Ctrl+Wheel` | Zoom In / Zoom Out / Actual Size |
-| `Click & Drag` | Pan zoomed page (hand tool) |
-| `Shift+Drag` / `Ctrl+C` | Select text / copy to clipboard |
-| `Ctrl+A` | Select all text on current page |
+| `Left-drag` (Pan mode) / `Right` or `Middle-drag` | Pan document |
+| `Middle-click` (on page) | Toggle Pan ↔ Text Select mode |
+| `Shift+Drag` / `Double-click` / `Ctrl+A` | Select text / select word / select page |
+| `Ctrl+C` / `Ctrl+H` / `Ctrl+M` | Copy (with reflow) / Highlight / Add Note |
+| `Right-click` (on page) | Open context menu |
 | `Ctrl+Alt+=` / `-` / `0` | UI Scale Larger / Smaller / Reset (`100%`) |
 | `Ctrl+6` / `Ctrl+7` / `Ctrl+8` | Single Page / Facing / Book View |
 | `C` | Toggle Continuous mode |
@@ -51,7 +50,7 @@ Built with [`iced`](https://github.com/iced-rs/iced) (0.10), [`pdfium-render`](h
 | `F5` / `F8` / `F11` / `F12` | Presentation / Toolbar / Fullscreen / Sidebar |
 | `F10` | Open menu bar (Arrows / Enter to navigate) |
 | `:` / `/` | Open Command Palette |
-| `Escape` | Dismiss menus, dialogs, search, or errors |
+| `Escape` | Dismiss menus, dialogs, search, or selection |
 
 ## Installation
 
