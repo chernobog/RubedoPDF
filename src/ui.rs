@@ -13,6 +13,47 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::collections::HashSet;
 
+#[derive(Default)]
+struct NavHistory {
+    back: Vec<usize>,
+    forward: Vec<usize>,
+}
+
+impl NavHistory {
+    fn record_jump(&mut self, from: usize, to: usize) {
+        if from == to {
+            return;
+        }
+        if self.back.last() != Some(&from) {
+            self.back.push(from);
+            if self.back.len() > 100 {
+                self.back.remove(0);
+            }
+        }
+        self.forward.clear();
+    }
+
+    fn go_back(&mut self, current: usize) -> Option<usize> {
+        let prev = self.back.pop()?;
+        self.forward.push(current);
+        Some(prev)
+    }
+
+    fn go_forward(&mut self, current: usize) -> Option<usize> {
+        let next = self.forward.pop()?;
+        self.back.push(current);
+        Some(next)
+    }
+
+    fn can_go_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+
+    fn can_go_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+}
+
 pub struct Tab {
     path: PathBuf,
     backend: Arc<PdfDocumentBackend>,
@@ -24,6 +65,7 @@ pub struct Tab {
     collapsed_outlines: HashSet<usize>,
     last_modified: Option<std::time::SystemTime>,
     reloading: bool,
+    nav_history: NavHistory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,6 +315,8 @@ pub enum Message {
     PrevPage,
     FirstPage,
     LastPage,
+    NavigateBack,
+    NavigateForward,
     Quit,
     // Tab switching
     SetActiveTab(usize),
@@ -860,6 +904,7 @@ impl RpdfApp {
                         collapsed_outlines: HashSet::new(),
                         last_modified,
                         reloading: false,
+                        nav_history: NavHistory::default(),
                     });
                     }
                     Err(PdfOpenError::PasswordRequired) => {
@@ -909,6 +954,7 @@ impl RpdfApp {
                                 collapsed_outlines: HashSet::new(),
                                 last_modified,
                                 reloading: false,
+                                nav_history: NavHistory::default(),
                             });
                         }
                     }
@@ -1994,6 +2040,7 @@ impl RpdfApp {
                     collapsed_outlines: HashSet::new(),
                     last_modified,
                     reloading: false,
+                    nav_history: NavHistory::default(),
                 };
 
                 self.tabs.push(new_tab);
@@ -2502,6 +2549,24 @@ impl RpdfApp {
             }
             Message::FirstPage => return self.go_to_page(0),
             Message::LastPage => return self.go_to_page(usize::MAX),
+            Message::NavigateBack => {
+                let target = self
+                    .active_tab_index
+                    .and_then(|i| self.tabs.get_mut(i))
+                    .and_then(|tab| tab.nav_history.go_back(tab.current_page));
+                if let Some(prev) = target {
+                    return self.go_to_page_with_history(prev, false);
+                }
+            }
+            Message::NavigateForward => {
+                let target = self
+                    .active_tab_index
+                    .and_then(|i| self.tabs.get_mut(i))
+                    .and_then(|tab| tab.nav_history.go_forward(tab.current_page));
+                if let Some(next) = target {
+                    return self.go_to_page_with_history(next, false);
+                }
+            }
             Message::SetActiveTab(idx) => {
                 if idx < self.tabs.len() {
                     self.active_tab_index = Some(idx);
@@ -3153,6 +3218,15 @@ impl RpdfApp {
                         }
                     }
                     return Task::none();
+                }
+
+                // Global Alt + Left/Right Navigation History
+                if modifiers.alt() && !modifiers.command() {
+                    match key {
+                        Key::Named(Named::ArrowLeft) => return self.update(Message::NavigateBack),
+                        Key::Named(Named::ArrowRight) => return self.update(Message::NavigateForward),
+                        _ => {}
+                    }
                 }
 
                 // Global Ctrl/Cmd + Alt UI Scale Shortcuts
@@ -3913,6 +3987,7 @@ impl RpdfApp {
                 ("Ctrl + Wheel", "Zoom in / out".to_string()),
                 ("Click & Drag", "Pan zoomed page (hand tool)".to_string()),
                 ("Shift+Drag / Ctrl+C", "Select text / copy to clipboard".to_string()),
+                ("Alt+Left / Alt+Right", "Navigate Back / Forward in history".to_string()),
                 ("Middle-click", "Toggle Pan / Text Select".to_string()),
                 ("Right / Middle-drag", "Pan document anytime".to_string()),
                 ("Ctrl+A", "Select all text on current page".to_string()),
@@ -4053,6 +4128,15 @@ impl RpdfApp {
             v.push(E::item("Highlight Selection", "Ctrl+H", Message::HighlightSelection));
             v.push(E::item("Add Note...", "Ctrl+M", Message::OpenNoteDialog));
             v.push(E::item("Clear Selection", "Esc", Message::ClearSelection));
+            v.push(E::Separator);
+        }
+        if tab.nav_history.can_go_back() || tab.nav_history.can_go_forward() {
+            if tab.nav_history.can_go_back() {
+                v.push(E::item("Back", "Alt+Left", Message::NavigateBack));
+            }
+            if tab.nav_history.can_go_forward() {
+                v.push(E::item("Forward", "Alt+Right", Message::NavigateForward));
+            }
             v.push(E::Separator);
         }
         v.push(E::check("Text Select Mode", "Middle-click", self.text_select_mode, Message::ToggleTextSelectMode));
@@ -4216,6 +4300,10 @@ impl RpdfApp {
     /// Single entry point for page changes: clamps, syncs the page box, scrolls the
     /// continuous view to the page, and persists the session.
     fn go_to_page(&mut self, page: usize) -> Task<Message> {
+        self.go_to_page_with_history(page, true)
+    }
+
+    fn go_to_page_with_history(&mut self, page: usize, record_history: bool) -> Task<Message> {
         self.status_notice = None;
         let Some(tab) = self.active_tab_index.and_then(|i| self.tabs.get_mut(i)) else {
             return Task::none();
@@ -4225,6 +4313,9 @@ impl RpdfApp {
             return Task::none();
         }
         let page = page.min(count - 1);
+        if record_history {
+            tab.nav_history.record_jump(tab.current_page, page);
+        }
         tab.current_page = page;
         let cmd = tab.canvas.scroll_to_page(page).map(Message::CanvasAction);
         self.page_input_value = (page + 1).to_string();
@@ -4450,5 +4541,26 @@ mod tests {
         assert!(truncated.starts_with('…'));
         assert!(truncated.ends_with("PlayersGuide.pdf"));
         assert_eq!(truncated.chars().count(), 24);
+    }
+
+    #[test]
+    fn nav_history_back_forward_round_trip_and_branching() {
+        let mut h = super::NavHistory::default();
+        assert!(!h.can_go_back());
+        assert!(!h.can_go_forward());
+
+        h.record_jump(2, 18);
+        h.record_jump(18, 45);
+        assert!(h.can_go_back());
+        assert_eq!(h.go_back(45), Some(18));
+        assert!(h.can_go_forward());
+        assert_eq!(h.go_back(18), Some(2));
+        assert!(!h.can_go_back());
+        assert_eq!(h.go_forward(2), Some(18));
+
+        // New jump clears forward history
+        h.record_jump(18, 90);
+        assert!(!h.can_go_forward());
+        assert_eq!(h.go_back(90), Some(18));
     }
 }
