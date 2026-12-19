@@ -380,6 +380,8 @@ pub enum Message {
     CloseDialogs,
     CloseContextMenu,
     PollIpc,
+    ExportAnnotations,
+    ExportAnnotationsDone(Result<PathBuf, String>),
     // Menu Actions
     FileMenuSelected(FileOption),
     EditMenuSelected(EditOption),
@@ -2477,6 +2479,61 @@ impl RpdfApp {
                 }
                 return Task::batch(tasks);
             }
+            Message::ExportAnnotations => {
+                let Some(tab) = self.active_tab() else {
+                    return Task::none();
+                };
+                let title = tab
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                let stem = tab
+                    .path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                let suggested = format!("{}-notes.md", stem);
+                let start_dir = tab
+                    .path
+                    .parent()
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_dir());
+                let md = format_annotations_markdown(&title, &tab.bookmarks, &tab.annotations);
+                return Task::perform(
+                    async move {
+                        let mut dialog = rfd::AsyncFileDialog::new()
+                            .set_title("Export Annotations to Markdown")
+                            .set_file_name(&suggested)
+                            .add_filter("Markdown", &["md"]);
+                        if let Some(dir) = start_dir {
+                            dialog = dialog.set_directory(dir);
+                        }
+                        let Some(handle) = dialog.save_file().await else {
+                            return Err(String::new());
+                        };
+                        let path = handle.path().to_owned();
+                        std::fs::write(&path, md)
+                            .map(|_| path)
+                            .map_err(|e| e.to_string())
+                    },
+                    Message::ExportAnnotationsDone,
+                );
+            }
+            Message::ExportAnnotationsDone(res) => match res {
+                Ok(p) => {
+                    self.status_notice = Some(format!(
+                        "Exported notes to {}",
+                        p.file_name().unwrap_or_default().to_string_lossy()
+                    ));
+                }
+                Err(e) if !e.is_empty() => {
+                    self.error_msg = Some(format!("Export failed: {}", e));
+                }
+                Err(_) => {}
+            },
             Message::ToggleTextSelectMode => {
                 self.text_select_mode = !self.text_select_mode;
                 self.status_notice = Some(if self.text_select_mode {
@@ -4083,6 +4140,7 @@ impl RpdfApp {
                     v.push(E::item("Close", "Ctrl+W", Message::CloseTab(i)));
                     v.push(E::item("Reload", "R", Message::ReloadActiveTab));
                     v.push(E::item("Print...", "Ctrl+P", Message::OpenPrintDialog));
+                    v.push(E::item("Export Annotations (Markdown)...", "", Message::ExportAnnotations));
                 }
                 if !self.recent_files.is_empty() {
                     v.push(E::Separator);
@@ -4630,4 +4688,73 @@ mod tests {
         assert!(!h.can_go_forward());
         assert_eq!(h.go_back(90), Some(18));
     }
+
+    #[test]
+    fn format_annotations_markdown_renders_bookmarks_and_notes() {
+        let bm = vec![crate::db::Bookmark {
+            file_path: "Guide.pdf".to_string(),
+            page: 4,
+            label: "Chapter 2".to_string(),
+            comment: String::new(),
+            modified: "0".to_string(),
+        }];
+        let anns = vec![
+            crate::db::Annotation {
+                id: 1,
+                file_path: "Guide.pdf".to_string(),
+                page: 1,
+                u0: 0.1,
+                v0: 0.1,
+                u1: 0.5,
+                v1: 0.2,
+                note: String::new(),
+            },
+            crate::db::Annotation {
+                id: 2,
+                file_path: "Guide.pdf".to_string(),
+                page: 7,
+                u0: 0.2,
+                v0: 0.3,
+                u1: 0.6,
+                v1: 0.4,
+                note: "Key rule".to_string(),
+            },
+        ];
+        let md = super::format_annotations_markdown("Guide.pdf", &bm, &anns);
+        assert!(md.starts_with("# Guide.pdf\n\n"));
+        assert!(md.contains("## Bookmarks\n\n- **Page 5** — Chapter 2\n"));
+        assert!(md.contains("- **Page 2** — *Highlight*\n"));
+        assert!(md.contains("- **Page 8** — Key rule\n"));
+    }
+}
+
+fn format_annotations_markdown(
+    doc_title: &str,
+    bookmarks: &[crate::db::Bookmark],
+    annotations: &[crate::db::Annotation],
+) -> String {
+    let mut out = format!("# {}\n\n", doc_title);
+    if bookmarks.is_empty() && annotations.is_empty() {
+        out.push_str("_No bookmarks or annotations._\n");
+        return out;
+    }
+    if !bookmarks.is_empty() {
+        out.push_str("## Bookmarks\n\n");
+        for bm in bookmarks {
+            out.push_str(&format!("- **Page {}** — {}\n", bm.page + 1, bm.label));
+        }
+        out.push('\n');
+    }
+    if !annotations.is_empty() {
+        out.push_str("## Highlights & Notes\n\n");
+        for ann in annotations {
+            let body = if ann.note.trim().is_empty() {
+                "*Highlight*".to_string()
+            } else {
+                ann.note.trim().to_string()
+            };
+            out.push_str(&format!("- **Page {}** — {}\n", ann.page + 1, body));
+        }
+    }
+    out
 }
