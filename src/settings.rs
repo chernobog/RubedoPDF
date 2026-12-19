@@ -22,6 +22,8 @@ pub struct DocumentViewSettings {
     pub invert_lightness: bool,
     #[serde(default = "default_true")]
     pub unwrap_copied_text: bool,
+    #[serde(default)]
+    pub sepia_tint: bool,
 }
 
 pub const UI_SCALE_MIN: f64 = 0.8;
@@ -88,6 +90,7 @@ impl Default for AppSettings {
                 default_continuous: true,
                 invert_lightness: false,
                 unwrap_copied_text: true,
+                sepia_tint: false,
             },
             main_window: MainWindowSettings {
                 track_recently_used: true,

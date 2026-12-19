@@ -300,6 +300,7 @@ pub enum Message {
     ToggleContinuous,
     SetViewMode(ViewMode),
     ToggleInvertLightness,
+    ToggleSepiaTint,
     ToggleUnwrapCopiedText,
     ToggleLightTheme,
     UiScaleUp,
@@ -866,6 +867,7 @@ impl RpdfApp {
                     let mut canvas = DocumentCanvas::new(12.0);
                     canvas.set_continuous(app.settings.document_view.default_continuous);
                     canvas.set_invert_lightness(app.settings.document_view.invert_lightness);
+                    canvas.set_sepia_tint(app.settings.document_view.sepia_tint);
                     let backend_arc = Arc::new(backend);
                     canvas.load_document(backend_arc.clone());
 
@@ -930,6 +932,7 @@ impl RpdfApp {
                         if let Ok(backend) = PdfDocumentBackend::open(&path) {
                             let mut canvas = DocumentCanvas::new(12.0);
                     canvas.set_invert_lightness(app.settings.document_view.invert_lightness);
+                    canvas.set_sepia_tint(app.settings.document_view.sepia_tint);
                             let backend_arc = Arc::new(backend);
                             canvas.load_document(backend_arc.clone());
                             canvas.set_zoom(tab_state.scale_factor as f32);
@@ -1868,7 +1871,14 @@ impl RpdfApp {
                 ))
                 .size(12.0),
                 Space::new().width(Length::Fixed(20.0)),
-                text(if self.settings.document_view.invert_lightness { "Inverted" } else { "" }).size(12.0),
+                text(if self.settings.document_view.invert_lightness {
+                    "Inverted"
+                } else if self.settings.document_view.sepia_tint {
+                    "Sepia"
+                } else {
+                    ""
+                })
+                .size(12.0),
             ]
             }
             None => row![
@@ -2014,6 +2024,7 @@ impl RpdfApp {
                 let mut canvas = DocumentCanvas::new(12.0);
                 canvas.set_continuous(self.settings.document_view.default_continuous);
                 canvas.set_invert_lightness(self.settings.document_view.invert_lightness);
+                canvas.set_sepia_tint(self.settings.document_view.sepia_tint);
                 canvas.load_document(backend.clone());
 
                 let pfs = if self.settings.main_window.restore_per_file_settings {
@@ -2287,8 +2298,26 @@ impl RpdfApp {
             Message::ToggleInvertLightness => {
                 self.settings.document_view.invert_lightness = !self.settings.document_view.invert_lightness;
                 let on = self.settings.document_view.invert_lightness;
+                if on {
+                    self.settings.document_view.sepia_tint = false;
+                }
+                let sepia = self.settings.document_view.sepia_tint;
                 for tab in &mut self.tabs {
                     tab.canvas.set_invert_lightness(on);
+                    tab.canvas.set_sepia_tint(sepia);
+                }
+                let _ = self.settings.save(&self.settings_path);
+            }
+            Message::ToggleSepiaTint => {
+                self.settings.document_view.sepia_tint = !self.settings.document_view.sepia_tint;
+                let sepia = self.settings.document_view.sepia_tint;
+                if sepia {
+                    self.settings.document_view.invert_lightness = false;
+                }
+                let inv = self.settings.document_view.invert_lightness;
+                for tab in &mut self.tabs {
+                    tab.canvas.set_sepia_tint(sepia);
+                    tab.canvas.set_invert_lightness(inv);
                 }
                 let _ = self.settings.save(&self.settings_path);
             }
@@ -3804,6 +3833,9 @@ impl RpdfApp {
                 checkbox(self.settings.document_view.invert_lightness).label("Invert page lightness (dark pages)").on_toggle(|_| Message::ToggleInvertLightness)
                     .size(16)
                     .text_size(13),
+                checkbox(self.settings.document_view.sepia_tint).label("Sepia warm-paper page tint").on_toggle(|_| Message::ToggleSepiaTint)
+                    .size(16)
+                    .text_size(13),
                 checkbox(self.settings.document_view.unwrap_copied_text).label("Unwrap line breaks when copying text").on_toggle(|_| Message::ToggleUnwrapCopiedText)
                     .size(16)
                     .text_size(13),
@@ -4103,6 +4135,7 @@ impl RpdfApp {
                 E::check("Fit Width", "Ctrl+3", self.active_tab().map(|t| t.canvas.zoom_mode()) == Some(ZoomMode::FitWidth), Message::FitWidth),
                 E::Separator,
                 E::check("Invert Lightness", "Ctrl+I", self.settings.document_view.invert_lightness, Message::ToggleInvertLightness),
+                E::check("Sepia Paper Tint", "", self.settings.document_view.sepia_tint, Message::ToggleSepiaTint),
                 E::Separator,
                 E::check("Toolbar", "F8", self.toolbar_visible, Message::ToggleToolbar),
                 E::check("Sidebar", "F12", self.sidebar_visible, Message::ToggleSidebar),

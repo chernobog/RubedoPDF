@@ -1,5 +1,7 @@
 use crate::layout::ViewMode;
-use crate::pdf_backend::{invert_lightness_rgba, PageLinkTarget, PdfDocumentBackend};
+use crate::pdf_backend::{
+    apply_sepia_tint_rgba, invert_lightness_rgba, PageLinkTarget, PdfDocumentBackend,
+};
 use iced::advanced::layout as iced_layout;
 use iced::advanced::renderer::{self as iced_renderer, Quad, Renderer as _};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -122,6 +124,7 @@ pub struct DocumentCanvas {
     search_query: Option<String>,
     pub rotation: PageRotation,
     invert_lightness: bool,
+    sepia_tint: bool,
     cache: RefCell<HashMap<usize, Arc<RenderedPage>>>,
     scroll_id: Id,
     scroll_x: Cell<f32>,
@@ -144,6 +147,7 @@ impl DocumentCanvas {
             search_query: None,
             rotation: PageRotation::None,
             invert_lightness: false,
+            sepia_tint: false,
             cache: RefCell::new(HashMap::new()),
             scroll_id: Id::unique(),
             scroll_x: Cell::new(0.0),
@@ -342,6 +346,13 @@ impl DocumentCanvas {
     pub fn set_invert_lightness(&mut self, on: bool) {
         if self.invert_lightness != on {
             self.invert_lightness = on;
+            self.invalidate();
+        }
+    }
+
+    pub fn set_sepia_tint(&mut self, on: bool) {
+        if self.sepia_tint != on {
+            self.sepia_tint = on;
             self.invalidate();
         }
     }
@@ -622,6 +633,8 @@ impl DocumentCanvas {
         )?;
         if self.invert_lightness {
             invert_lightness_rgba(&mut rgba);
+        } else if self.sepia_tint {
+            apply_sepia_tint_rgba(&mut rgba);
         }
         let rendered = Arc::new(RenderedPage {
             image_handle: image::Handle::from_rgba(w, h, rgba),

@@ -810,6 +810,23 @@ mod tests {
             "High King David signed the Treaty of Concord in the 1970s, creating what has become the modern-day Parliament of Dreaming and Dreaming.\n\nSecond paragraph starts here and continues on the next line."
         );
     }
+
+    #[test]
+    fn sepia_tint_maps_white_to_cream_and_black_to_warm_ink() {
+        let mut px = [255_u8, 255, 255, 255, 0, 0, 0, 255];
+        super::apply_sepia_tint_rgba(&mut px);
+        assert_eq!(&px[0..4], &[244, 236, 216, 255]);
+        assert_eq!(&px[4..8], &[42, 34, 26, 255]);
+    }
+}
+
+/// Applies a warm-paper sepia tint (`#F4ECD8` paper, `#2A221A` ink) to an RGBA buffer.
+pub fn apply_sepia_tint_rgba(rgba: &mut [u8]) {
+    for px in rgba.chunks_exact_mut(4) {
+        px[0] = (42 + (px[0] as u32 * 202) / 255) as u8;
+        px[1] = (34 + (px[1] as u32 * 202) / 255) as u8;
+        px[2] = (26 + (px[2] as u32 * 190) / 255) as u8;
+    }
 }
 
 /// Reflows PDF-extracted text by unwrapping hard column line breaks and de-hyphenating
