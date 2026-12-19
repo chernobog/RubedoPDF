@@ -1779,18 +1779,19 @@ impl RpdfApp {
             .padding([6, 16])
             .style(status_style);
 
-        // Layout Assembly
-        let mut main_col = column![];
+        // Layout Assembly: keep `viewport_split` at a fixed child index (1) in `main_col`
+        // so toggling top bars (selection, search, toolbar, error) never resets scroll state.
+        let mut top_chrome = column![];
 
         if !self.fullscreen {
-            main_col = main_col.push(menu_bar);
-            main_col = main_col.push(tab_bar);
+            top_chrome = top_chrome.push(menu_bar);
+            top_chrome = top_chrome.push(tab_bar);
 
             if self.toolbar_visible && active_tab.is_some() {
-                main_col = main_col.push(toolbar);
+                top_chrome = top_chrome.push(toolbar);
             }
             if self.search_open {
-                main_col = main_col.push(search_bar);
+                top_chrome = top_chrome.push(search_bar);
             }
             if active_tab.map_or(false, |t| t.canvas.has_selection()) {
                 let (preview_label, is_muted) = match self.selected_text_cache.as_deref() {
@@ -1850,12 +1851,12 @@ impl RpdfApp {
                 .width(Length::Fill)
                 .padding([6, 12])
                 .style(toolbar_style);
-                main_col = main_col.push(selection_bar);
+                top_chrome = top_chrome.push(selection_bar);
             }
         }
 
         if let Some(ref err) = self.error_msg {
-            main_col = main_col.push(
+            top_chrome = top_chrome.push(
                 container(
                     row![
                         text(format!("Error: {}", err)).size(13.0),
@@ -1873,7 +1874,7 @@ impl RpdfApp {
             );
         }
 
-        main_col = main_col.push(viewport_split);
+        let mut main_col = column![top_chrome, viewport_split];
 
         if !self.fullscreen {
             main_col = main_col.push(status_bar);
