@@ -1167,13 +1167,16 @@ impl RpdfApp {
             )
             .style(tooltip_style);
 
-            let tab_card = container(
-                row![title_btn, close_btn]
-                    .spacing(2)
-                    .align_y(Alignment::Center),
+            let tab_card = iced::widget::mouse_area(
+                container(
+                    row![title_btn, close_btn]
+                        .spacing(2)
+                        .align_y(Alignment::Center),
+                )
+                .padding(iced::Padding { top: 2.0, right: 4.0, bottom: 2.0, left: 4.0 })
+                .style(tab_card_style(is_active)),
             )
-            .padding(iced::Padding { top: 2.0, right: 4.0, bottom: 2.0, left: 4.0 })
-            .style(tab_card_style(is_active));
+            .on_middle_release(Message::CloseTab(i));
 
             tab_row = tab_row.push(tab_card);
         }
@@ -3988,7 +3991,7 @@ impl RpdfApp {
                 ("Click & Drag", "Pan zoomed page (hand tool)".to_string()),
                 ("Shift+Drag / Ctrl+C", "Select text / copy to clipboard".to_string()),
                 ("Alt+Left / Alt+Right", "Navigate Back / Forward in history".to_string()),
-                ("Middle-click", "Toggle Pan / Text Select".to_string()),
+                ("Middle-click", "Toggle Pan / Text Select (on page) or Close tab".to_string()),
                 ("Right / Middle-drag", "Pan document anytime".to_string()),
                 ("Ctrl+A", "Select all text on current page".to_string()),
                 ("Ctrl+H / Ctrl+M", "Highlight selection / add note".to_string()),
