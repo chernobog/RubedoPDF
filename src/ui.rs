@@ -1848,7 +1848,7 @@ impl RpdfApp {
                     .style(tooltip_style)
                     .into()
                 } else {
-                    text("RubedoPDF  v0.2.1").size(12.0).into()
+                    text("RubedoPDF  v0.2.2").size(12.0).into()
                 };
                 row![
                 left_widget,
@@ -1884,7 +1884,7 @@ impl RpdfApp {
             ]
             }
             None => row![
-                text("RubedoPDF  v0.2.1")
+                text("RubedoPDF  v0.2.2")
                     .size(12.0)
             ],
         }
