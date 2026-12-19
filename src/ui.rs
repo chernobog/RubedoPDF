@@ -1542,10 +1542,8 @@ impl RpdfApp {
                                         .size(11.0)
                                         .color(self.muted_text_color()),
                                 )
-                                .width(Length::Fixed(24.0))
-                                .height(Length::Fixed(24.0))
-                                .center_x(Length::Fill)
-                                .center_y(Length::Fill)
+                                .center_x(Length::Fixed(24.0))
+                                .center_y(Length::Fixed(24.0))
                                 .into()
                             };
 
