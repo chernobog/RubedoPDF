@@ -7,8 +7,8 @@ use crate::menu_overlay::MenuEntry;
 use crate::pdf_backend::{OutlineItem, PageLinkTarget, PdfDocumentBackend, PdfOpenError};
 use crate::print::{execute_print, list_printers, validate_page_range, PrintJob, PrintRangeMode};
 use crate::settings::AppSettings;
-use iced::widget::{button, canvas, checkbox, column, container, row, scrollable, text, text_input, tooltip, Space};
-use iced::{keyboard, subscription, theme, Alignment, Application, Color, Command, Element, Event, Length, Theme};
+use iced::widget::{button, canvas, checkbox, column, container, row, scrollable, text, text_input, tooltip, Id, Space};
+use iced::{keyboard, Alignment, Background, Border, Color, Element, Event, Length, Shadow, Subscription, Task, Theme};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::collections::HashSet;
@@ -184,14 +184,14 @@ pub struct RpdfApp {
     hud_input: String,
     hud_results: Vec<String>,
     hud_selected_index: usize,
-    hud_input_id: text_input::Id,
+    hud_input_id: Id,
     search_open: bool,
     search_input: String,
-    search_input_id: text_input::Id,
+    search_input_id: Id,
     search_no_matches: bool,
     // Page jump input box state
     page_input_value: String,
-    page_input_id: text_input::Id,
+    page_input_id: Id,
     // UI layout visibility toggles
     pub active_menu: Option<ActiveMenu>,
     pub menu_selected_index: Option<usize>,
@@ -208,14 +208,14 @@ pub struct RpdfApp {
     password_prompt_path: Option<PathBuf>,
     password_input: String,
     password_error: Option<String>,
-    password_input_id: text_input::Id,
+    password_input_id: Id,
     text_select_mode: bool,
     status_notice: Option<String>,
     print_dialog: Option<PrintDialogState>,
     closed_tabs: Vec<PathBuf>,
     note_dialog_sel: Option<PageSelection>,
     note_input: String,
-    note_input_id: text_input::Id,
+    note_input_id: Id,
 }
 
 #[derive(Debug, Clone)]
@@ -260,7 +260,7 @@ pub enum Message {
     HudInputChanged(String),
     HudSubmit,
     CloseError,
-    KeyPressed(keyboard::KeyCode, keyboard::Modifiers),
+    KeyPressed(keyboard::Key, keyboard::Modifiers),
     NextPage,
     PrevPage,
     FirstPage,
@@ -333,158 +333,125 @@ pub enum Message {
     HelpMenuSelected(HelpOption),
 }
 
-// Custom StyleSheet structs for container styling
-struct ToolbarStyle;
-impl container::StyleSheet for ToolbarStyle {
-    type Style = Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let light = matches!(style, Theme::Light);
-        container::Appearance {
-            background: Some(iced::Background::Color(if light {
-                Color::from_rgb(0.93, 0.93, 0.95)
-            } else {
-                Color::from_rgb(0.12, 0.12, 0.14)
-            })),
-            border_radius: 0.0.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-            text_color: Some(if light { Color::from_rgb(0.12, 0.12, 0.14) } else { Color::WHITE }),
-        }
+// Custom container styling functions (iced 0.14)
+fn toolbar_style(theme: &Theme) -> container::Style {
+    let light = matches!(theme, Theme::Light);
+    container::Style {
+        background: Some(Background::Color(if light {
+            Color::from_rgb(0.93, 0.93, 0.95)
+        } else {
+            Color::from_rgb(0.12, 0.12, 0.14)
+        })),
+        border: Border::default(),
+        shadow: Shadow::default(),
+        text_color: Some(if light { Color::from_rgb(0.12, 0.12, 0.14) } else { Color::WHITE }),
+        snap: true,
     }
 }
 
-struct SidebarStyle;
-impl container::StyleSheet for SidebarStyle {
-    type Style = Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let light = matches!(style, Theme::Light);
-        container::Appearance {
-            background: Some(iced::Background::Color(if light {
-                Color::from_rgb(0.96, 0.96, 0.97)
-            } else {
-                Color::from_rgb(0.08, 0.08, 0.1)
-            })),
-            border_radius: 0.0.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-            text_color: Some(if light { Color::from_rgb(0.12, 0.12, 0.14) } else { Color::WHITE }),
-        }
+fn sidebar_style(theme: &Theme) -> container::Style {
+    let light = matches!(theme, Theme::Light);
+    container::Style {
+        background: Some(Background::Color(if light {
+            Color::from_rgb(0.96, 0.96, 0.97)
+        } else {
+            Color::from_rgb(0.08, 0.08, 0.1)
+        })),
+        border: Border::default(),
+        shadow: Shadow::default(),
+        text_color: Some(if light { Color::from_rgb(0.12, 0.12, 0.14) } else { Color::WHITE }),
+        snap: true,
     }
 }
 
-struct TabBarStyle;
-impl container::StyleSheet for TabBarStyle {
-    type Style = Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let light = matches!(style, Theme::Light);
-        container::Appearance {
-            background: Some(iced::Background::Color(if light {
-                Color::from_rgb(0.88, 0.88, 0.91)
-            } else {
-                Color::from_rgb(0.16, 0.16, 0.18)
-            })),
-            border_radius: 0.0.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-            text_color: Some(if light { Color::from_rgb(0.12, 0.12, 0.14) } else { Color::WHITE }),
-        }
+fn tab_bar_style(theme: &Theme) -> container::Style {
+    let light = matches!(theme, Theme::Light);
+    container::Style {
+        background: Some(Background::Color(if light {
+            Color::from_rgb(0.88, 0.88, 0.91)
+        } else {
+            Color::from_rgb(0.16, 0.16, 0.18)
+        })),
+        border: Border::default(),
+        shadow: Shadow::default(),
+        text_color: Some(if light { Color::from_rgb(0.12, 0.12, 0.14) } else { Color::WHITE }),
+        snap: true,
     }
 }
 
-struct PresentationBackdropStyle;
-impl container::StyleSheet for PresentationBackdropStyle {
-    type Style = Theme;
-
-    fn appearance(&self, _style: &Self::Style) -> container::Appearance {
-        container::Appearance {
-            background: Some(iced::Background::Color(Color::BLACK)),
-            text_color: Some(Color::WHITE),
-            ..Default::default()
-        }
+fn presentation_backdrop_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color::BLACK)),
+        text_color: Some(Color::WHITE),
+        ..Default::default()
     }
 }
 
-struct StatusStyle;
-impl container::StyleSheet for StatusStyle {
-    type Style = Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let light = matches!(style, Theme::Light);
-        container::Appearance {
-            background: Some(iced::Background::Color(if light {
-                Color::from_rgb(0.90, 0.90, 0.93)
-            } else {
-                Color::from_rgb(0.06, 0.06, 0.08)
-            })),
-            border_radius: 0.0.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-            text_color: Some(if light { Color::from_rgb(0.30, 0.30, 0.34) } else { Color::from_rgb(0.6, 0.6, 0.6) }),
-        }
+fn status_style(theme: &Theme) -> container::Style {
+    let light = matches!(theme, Theme::Light);
+    container::Style {
+        background: Some(Background::Color(if light {
+            Color::from_rgb(0.90, 0.90, 0.93)
+        } else {
+            Color::from_rgb(0.06, 0.06, 0.08)
+        })),
+        border: Border::default(),
+        shadow: Shadow::default(),
+        text_color: Some(if light { Color::from_rgb(0.30, 0.30, 0.34) } else { Color::from_rgb(0.6, 0.6, 0.6) }),
+        snap: true,
     }
 }
 
-struct HudStyle;
-impl container::StyleSheet for HudStyle {
-    type Style = Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let light = matches!(style, Theme::Light);
-        container::Appearance {
-            background: Some(iced::Background::Color(if light {
-                Color::from_rgb(0.98, 0.98, 0.99)
-            } else {
-                Color::from_rgb(0.10, 0.10, 0.12)
-            })),
-            border_radius: 12.0.into(),
-            border_width: 1.0,
-            border_color: if light {
+fn hud_style(theme: &Theme) -> container::Style {
+    let light = matches!(theme, Theme::Light);
+    container::Style {
+        background: Some(Background::Color(if light {
+            Color::from_rgb(0.98, 0.98, 0.99)
+        } else {
+            Color::from_rgb(0.10, 0.10, 0.12)
+        })),
+        border: Border {
+            radius: 12.0.into(),
+            width: 1.0,
+            color: if light {
                 Color::from_rgb(0.72, 0.72, 0.78)
             } else {
                 Color::from_rgb(0.32, 0.32, 0.38)
             },
-            text_color: Some(if light { Color::from_rgb(0.10, 0.10, 0.12) } else { Color::WHITE }),
-        }
+        },
+        shadow: Shadow::default(),
+        text_color: Some(if light { Color::from_rgb(0.10, 0.10, 0.12) } else { Color::WHITE }),
+        snap: true,
     }
 }
 
-struct ErrorBannerStyle;
-impl container::StyleSheet for ErrorBannerStyle {
-    type Style = Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let light = matches!(style, Theme::Light);
-        container::Appearance {
-            background: Some(iced::Background::Color(if light {
-                Color::from_rgb(0.98, 0.88, 0.88)
-            } else {
-                Color::from_rgb(0.45, 0.14, 0.14)
-            })),
-            border_radius: 0.0.into(),
-            border_width: 1.0,
-            border_color: if light {
+fn error_banner_style(theme: &Theme) -> container::Style {
+    let light = matches!(theme, Theme::Light);
+    container::Style {
+        background: Some(Background::Color(if light {
+            Color::from_rgb(0.98, 0.88, 0.88)
+        } else {
+            Color::from_rgb(0.45, 0.14, 0.14)
+        })),
+        border: Border {
+            radius: 0.0.into(),
+            width: 1.0,
+            color: if light {
                 Color::from_rgb(0.82, 0.30, 0.30)
             } else {
                 Color::from_rgb(0.75, 0.25, 0.25)
             },
-            text_color: Some(if light { Color::from_rgb(0.45, 0.08, 0.08) } else { Color::WHITE }),
-        }
+        },
+        shadow: Shadow::default(),
+        text_color: Some(if light { Color::from_rgb(0.45, 0.08, 0.08) } else { Color::WHITE }),
+        snap: true,
     }
 }
 
-struct TabCardStyle {
-    active: bool,
-}
-
-impl container::StyleSheet for TabCardStyle {
-    type Style = Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let light = matches!(style, Theme::Light);
-        let (bg, border, text_col) = match (light, self.active) {
+fn tab_card_style(active: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let light = matches!(theme, Theme::Light);
+        let (bg, border, text_col) = match (light, active) {
             (false, true) => (
                 Color::from_rgb(0.20, 0.21, 0.25),
                 Color::from_rgb(0.32, 0.45, 0.72),
@@ -506,37 +473,45 @@ impl container::StyleSheet for TabCardStyle {
                 Color::from_rgb(0.32, 0.32, 0.36),
             ),
         };
-        container::Appearance {
-            background: Some(iced::Background::Color(bg)),
-            border_radius: [6.0, 6.0, 0.0, 0.0].into(),
-            border_width: 1.0,
-            border_color: border,
+        container::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                radius: iced::border::Radius {
+                    top_left: 6.0,
+                    top_right: 6.0,
+                    bottom_right: 0.0,
+                    bottom_left: 0.0,
+                },
+                width: 1.0,
+                color: border,
+            },
+            shadow: Shadow::default(),
             text_color: Some(text_col),
+            snap: true,
         }
     }
 }
 
-struct TooltipStyle;
-impl container::StyleSheet for TooltipStyle {
-    type Style = Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let light = matches!(style, Theme::Light);
-        container::Appearance {
-            background: Some(iced::Background::Color(if light {
-                Color::from_rgb(0.98, 0.98, 0.99)
-            } else {
-                Color::from_rgb(0.10, 0.10, 0.12)
-            })),
-            border_radius: 4.0.into(),
-            border_width: 1.0,
-            border_color: if light {
+fn tooltip_style(theme: &Theme) -> container::Style {
+    let light = matches!(theme, Theme::Light);
+    container::Style {
+        background: Some(Background::Color(if light {
+            Color::from_rgb(0.98, 0.98, 0.99)
+        } else {
+            Color::from_rgb(0.10, 0.10, 0.12)
+        })),
+        border: Border {
+            radius: 4.0.into(),
+            width: 1.0,
+            color: if light {
                 Color::from_rgb(0.72, 0.72, 0.78)
             } else {
                 Color::from_rgb(0.32, 0.32, 0.38)
             },
-            text_color: Some(if light { Color::from_rgb(0.10, 0.10, 0.12) } else { Color::WHITE }),
-        }
+        },
+        shadow: Shadow::default(),
+        text_color: Some(if light { Color::from_rgb(0.10, 0.10, 0.12) } else { Color::WHITE }),
+        snap: true,
     }
 }
 
@@ -584,45 +559,43 @@ impl canvas::Program<Message> for TreeChevron {
     }
 }
 
-struct TabCloseButtonStyle;
-impl button::StyleSheet for TabCloseButtonStyle {
-    type Style = Theme;
-
-    fn active(&self, style: &Self::Style) -> button::Appearance {
-        let light = matches!(style, Theme::Light);
-        button::Appearance {
+fn tab_close_button_style(theme: &Theme, status: button::Status) -> button::Style {
+    let light = matches!(theme, Theme::Light);
+    match status {
+        button::Status::Hovered | button::Status::Pressed => button::Style {
+            background: Some(Background::Color(if light {
+                Color::from_rgb(0.85, 0.22, 0.22)
+            } else {
+                Color::from_rgb(0.78, 0.20, 0.20)
+            })),
+            border: Border {
+                radius: 12.0.into(),
+                width: 0.0,
+                color: Color::TRANSPARENT,
+            },
+            text_color: Color::WHITE,
+            shadow: Shadow::default(),
+            snap: true,
+        },
+        _ => button::Style {
             background: None,
-            border_radius: 12.0.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
+            border: Border {
+                radius: 12.0.into(),
+                width: 0.0,
+                color: Color::TRANSPARENT,
+            },
             text_color: if light {
                 Color::from_rgb(0.38, 0.38, 0.44)
             } else {
                 Color::from_rgb(0.68, 0.68, 0.72)
             },
-            shadow_offset: iced::Vector::default(),
-        }
-    }
-
-    fn hovered(&self, style: &Self::Style) -> button::Appearance {
-        let light = matches!(style, Theme::Light);
-        button::Appearance {
-            background: Some(iced::Background::Color(if light {
-                Color::from_rgb(0.85, 0.22, 0.22)
-            } else {
-                Color::from_rgb(0.78, 0.20, 0.20)
-            })),
-            border_radius: 12.0.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-            text_color: Color::WHITE,
-            shadow_offset: iced::Vector::default(),
-        }
+            shadow: Shadow::default(),
+            snap: true,
+        },
     }
 }
 
-// Sleek modern button stylesheet implementation
-struct ModernButtonStyle {
+fn modern_button_style(
     bg_color: Color,
     hover_bg: Color,
     text_color: Color,
@@ -630,165 +603,149 @@ struct ModernButtonStyle {
     light_hover_bg: Color,
     light_text_color: Color,
     border_radius: f32,
-}
-
-impl button::StyleSheet for ModernButtonStyle {
-    type Style = Theme;
-
-    fn active(&self, style: &Self::Style) -> button::Appearance {
-        let light = matches!(style, Theme::Light);
-        button::Appearance {
-            background: Some(iced::Background::Color(if light { self.light_bg } else { self.bg_color })),
-            border_radius: self.border_radius.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-            text_color: if light { self.light_text_color } else { self.text_color },
-            shadow_offset: iced::Vector::default(),
-        }
-    }
-
-    fn hovered(&self, style: &Self::Style) -> button::Appearance {
-        let light = matches!(style, Theme::Light);
-        button::Appearance {
-            background: Some(iced::Background::Color(if light { self.light_hover_bg } else { self.hover_bg })),
-            border_radius: self.border_radius.into(),
-            border_width: 0.0,
-            border_color: Color::TRANSPARENT,
-            text_color: if light { self.light_text_color } else { self.text_color },
-            shadow_offset: iced::Vector::default(),
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let light = matches!(theme, Theme::Light);
+        let bg = match status {
+            button::Status::Hovered | button::Status::Pressed => {
+                if light { light_hover_bg } else { hover_bg }
+            }
+            _ => {
+                if light { light_bg } else { bg_color }
+            }
+        };
+        button::Style {
+            background: Some(Background::Color(bg)),
+            border: Border {
+                radius: border_radius.into(),
+                width: 0.0,
+                color: Color::TRANSPARENT,
+            },
+            text_color: if light { light_text_color } else { text_color },
+            shadow: Shadow::default(),
+            snap: true,
         }
     }
 }
 
 impl RpdfApp {
-    fn style_primary() -> theme::Button {
-        theme::Button::Custom(Box::new(ModernButtonStyle {
-            bg_color: Color::from_rgb(0.18, 0.38, 0.72),
-            hover_bg: Color::from_rgb(0.24, 0.46, 0.84),
-            text_color: Color::WHITE,
-            light_bg: Color::from_rgb(0.18, 0.44, 0.80),
-            light_hover_bg: Color::from_rgb(0.22, 0.50, 0.88),
-            light_text_color: Color::WHITE,
-            border_radius: 6.0,
-        }))
+    fn style_primary(theme: &Theme, status: button::Status) -> button::Style {
+        modern_button_style(
+            Color::from_rgb(0.18, 0.38, 0.72),
+            Color::from_rgb(0.24, 0.46, 0.84),
+            Color::WHITE,
+            Color::from_rgb(0.18, 0.44, 0.80),
+            Color::from_rgb(0.22, 0.50, 0.88),
+            Color::WHITE,
+            6.0,
+        )(theme, status)
     }
 
-    fn style_secondary() -> theme::Button {
-        theme::Button::Custom(Box::new(ModernButtonStyle {
-            bg_color: Color::from_rgb(0.2, 0.2, 0.23),
-            hover_bg: Color::from_rgb(0.28, 0.28, 0.32),
-            text_color: Color::from_rgb(0.85, 0.85, 0.88),
-            light_bg: Color::from_rgb(0.84, 0.84, 0.88),
-            light_hover_bg: Color::from_rgb(0.76, 0.76, 0.82),
-            light_text_color: Color::from_rgb(0.12, 0.12, 0.14),
-            border_radius: 6.0,
-        }))
+    fn style_secondary(theme: &Theme, status: button::Status) -> button::Style {
+        modern_button_style(
+            Color::from_rgb(0.2, 0.2, 0.23),
+            Color::from_rgb(0.28, 0.28, 0.32),
+            Color::from_rgb(0.85, 0.85, 0.88),
+            Color::from_rgb(0.84, 0.84, 0.88),
+            Color::from_rgb(0.76, 0.76, 0.82),
+            Color::from_rgb(0.12, 0.12, 0.14),
+            6.0,
+        )(theme, status)
     }
 
-    fn style_active_tab() -> theme::Button {
-        theme::Button::Custom(Box::new(ModernButtonStyle {
-            bg_color: Color::from_rgb(0.24, 0.24, 0.28),
-            hover_bg: Color::from_rgb(0.3, 0.3, 0.35),
-            text_color: Color::WHITE,
-            light_bg: Color::from_rgb(0.97, 0.97, 0.99),
-            light_hover_bg: Color::WHITE,
-            light_text_color: Color::from_rgb(0.10, 0.10, 0.12),
-            border_radius: 4.0,
-        }))
+    fn style_active_tab(theme: &Theme, status: button::Status) -> button::Style {
+        modern_button_style(
+            Color::from_rgb(0.24, 0.24, 0.28),
+            Color::from_rgb(0.3, 0.3, 0.35),
+            Color::WHITE,
+            Color::from_rgb(0.97, 0.97, 0.99),
+            Color::WHITE,
+            Color::from_rgb(0.10, 0.10, 0.12),
+            4.0,
+        )(theme, status)
     }
 
-    fn style_inactive_tab() -> theme::Button {
-        theme::Button::Custom(Box::new(ModernButtonStyle {
-            bg_color: Color::from_rgb(0.13, 0.13, 0.15),
-            hover_bg: Color::from_rgb(0.18, 0.18, 0.2),
-            text_color: Color::from_rgb(0.65, 0.65, 0.68),
-            light_bg: Color::from_rgb(0.82, 0.82, 0.86),
-            light_hover_bg: Color::from_rgb(0.88, 0.88, 0.92),
-            light_text_color: Color::from_rgb(0.32, 0.32, 0.36),
-            border_radius: 4.0,
-        }))
+    fn style_inactive_tab(theme: &Theme, status: button::Status) -> button::Style {
+        modern_button_style(
+            Color::from_rgb(0.13, 0.13, 0.15),
+            Color::from_rgb(0.18, 0.18, 0.2),
+            Color::from_rgb(0.65, 0.65, 0.68),
+            Color::from_rgb(0.82, 0.82, 0.86),
+            Color::from_rgb(0.88, 0.88, 0.92),
+            Color::from_rgb(0.32, 0.32, 0.36),
+            4.0,
+        )(theme, status)
     }
 
-    fn style_sidebar_btn() -> theme::Button {
-        theme::Button::Custom(Box::new(ModernButtonStyle {
-            bg_color: Color::TRANSPARENT,
-            hover_bg: Color::from_rgb(0.18, 0.18, 0.22),
-            text_color: Color::from_rgb(0.85, 0.85, 0.88),
-            light_bg: Color::TRANSPARENT,
-            light_hover_bg: Color::from_rgb(0.86, 0.88, 0.92),
-            light_text_color: Color::from_rgb(0.14, 0.14, 0.16),
-            border_radius: 4.0,
-        }))
+    fn style_sidebar_btn(theme: &Theme, status: button::Status) -> button::Style {
+        modern_button_style(
+            Color::TRANSPARENT,
+            Color::from_rgb(0.18, 0.18, 0.22),
+            Color::from_rgb(0.85, 0.85, 0.88),
+            Color::TRANSPARENT,
+            Color::from_rgb(0.86, 0.88, 0.92),
+            Color::from_rgb(0.14, 0.14, 0.16),
+            4.0,
+        )(theme, status)
     }
 
-    fn style_menu_btn() -> theme::Button {
-        theme::Button::Custom(Box::new(ModernButtonStyle {
-            bg_color: Color::TRANSPARENT,
-            hover_bg: Color::from_rgb(0.22, 0.22, 0.25),
-            text_color: Color::from_rgb(0.9, 0.9, 0.92),
-            light_bg: Color::TRANSPARENT,
-            light_hover_bg: Color::from_rgb(0.84, 0.86, 0.90),
-            light_text_color: Color::from_rgb(0.12, 0.12, 0.14),
-            border_radius: 3.0,
-        }))
+    fn style_menu_btn(theme: &Theme, status: button::Status) -> button::Style {
+        modern_button_style(
+            Color::TRANSPARENT,
+            Color::from_rgb(0.22, 0.22, 0.25),
+            Color::from_rgb(0.9, 0.9, 0.92),
+            Color::TRANSPARENT,
+            Color::from_rgb(0.84, 0.86, 0.90),
+            Color::from_rgb(0.12, 0.12, 0.14),
+            3.0,
+        )(theme, status)
     }
 
-    fn style_sidebar_btn_active() -> theme::Button {
-        theme::Button::Custom(Box::new(ModernButtonStyle {
-            bg_color: Color::from_rgb(0.18, 0.38, 0.72),
-            hover_bg: Color::from_rgb(0.24, 0.46, 0.84),
-            text_color: Color::WHITE,
-            light_bg: Color::from_rgb(0.18, 0.44, 0.80),
-            light_hover_bg: Color::from_rgb(0.22, 0.50, 0.88),
-            light_text_color: Color::WHITE,
-            border_radius: 4.0,
-        }))
+    fn style_sidebar_btn_active(theme: &Theme, status: button::Status) -> button::Style {
+        modern_button_style(
+            Color::from_rgb(0.18, 0.38, 0.72),
+            Color::from_rgb(0.24, 0.46, 0.84),
+            Color::WHITE,
+            Color::from_rgb(0.18, 0.44, 0.80),
+            Color::from_rgb(0.22, 0.50, 0.88),
+            Color::WHITE,
+            4.0,
+        )(theme, status)
     }
 
-    fn style_tab_label(active: bool) -> theme::Button {
-        theme::Button::Custom(Box::new(ModernButtonStyle {
-            bg_color: Color::TRANSPARENT,
-            hover_bg: Color::from_rgba(1.0, 1.0, 1.0, 0.06),
-            text_color: if active {
-                Color::WHITE
-            } else {
-                Color::from_rgb(0.68, 0.68, 0.72)
-            },
-            light_bg: Color::TRANSPARENT,
-            light_hover_bg: Color::from_rgba(0.0, 0.0, 0.0, 0.05),
-            light_text_color: if active {
-                Color::from_rgb(0.10, 0.10, 0.12)
-            } else {
-                Color::from_rgb(0.32, 0.32, 0.36)
-            },
-            border_radius: 4.0,
-        }))
+    fn style_tab_label(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+        move |theme, status| {
+            modern_button_style(
+                Color::TRANSPARENT,
+                Color::from_rgba(1.0, 1.0, 1.0, 0.06),
+                if active { Color::WHITE } else { Color::from_rgb(0.68, 0.68, 0.72) },
+                Color::TRANSPARENT,
+                Color::from_rgba(0.0, 0.0, 0.0, 0.05),
+                if active { Color::from_rgb(0.10, 0.10, 0.12) } else { Color::from_rgb(0.32, 0.32, 0.36) },
+                4.0,
+            )(theme, status)
+        }
     }
 
-    fn style_tab_close_btn() -> theme::Button {
-        theme::Button::Custom(Box::new(TabCloseButtonStyle))
+    fn style_tab_close_btn(theme: &Theme, status: button::Status) -> button::Style {
+        tab_close_button_style(theme, status)
     }
 
-    fn style_close_btn() -> theme::Button {
-        theme::Button::Custom(Box::new(ModernButtonStyle {
-            bg_color: Color::TRANSPARENT,
-            hover_bg: Color::from_rgba(1.0, 0.2, 0.2, 0.2),
-            text_color: Color::from_rgb(0.7, 0.7, 0.7),
-            light_bg: Color::TRANSPARENT,
-            light_hover_bg: Color::from_rgba(0.9, 0.15, 0.15, 0.18),
-            light_text_color: Color::from_rgb(0.35, 0.35, 0.40),
-            border_radius: 3.0,
-        }))
+    fn style_close_btn(theme: &Theme, status: button::Status) -> button::Style {
+        modern_button_style(
+            Color::TRANSPARENT,
+            Color::from_rgba(1.0, 0.2, 0.2, 0.2),
+            Color::from_rgb(0.7, 0.7, 0.7),
+            Color::TRANSPARENT,
+            Color::from_rgba(0.9, 0.15, 0.15, 0.18),
+            Color::from_rgb(0.35, 0.35, 0.40),
+            3.0,
+        )(theme, status)
     }
 }
 
-impl Application for RpdfApp {
-    type Executor = iced::executor::Default;
-    type Message = Message;
-    type Theme = Theme;
-    type Flags = crate::AppFlags;
-
-    fn new(flags: Self::Flags) -> (Self, Command<Message>) {
+impl RpdfApp {
+    pub fn new(flags: crate::AppFlags) -> (Self, Task<Message>) {
         let db_path = dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from("./"))
             .join("rubedopdf")
@@ -808,13 +765,13 @@ impl Application for RpdfApp {
             hud_input: String::new(),
             hud_results: Vec::new(),
             hud_selected_index: 0,
-            hud_input_id: text_input::Id::unique(),
+            hud_input_id: Id::unique(),
             search_open: false,
             search_input: String::new(),
-            search_input_id: text_input::Id::unique(),
+            search_input_id: Id::unique(),
             search_no_matches: false,
             page_input_value: "1".to_string(),
-            page_input_id: text_input::Id::unique(),
+            page_input_id: Id::unique(),
             active_menu: None,
             menu_selected_index: None,
             toolbar_visible: true,
@@ -830,14 +787,14 @@ impl Application for RpdfApp {
             password_prompt_path: None,
             password_input: String::new(),
             password_error: None,
-            password_input_id: text_input::Id::unique(),
+            password_input_id: Id::unique(),
             text_select_mode: false,
             status_notice: None,
             print_dialog: None,
             closed_tabs: Vec::new(),
             note_dialog_sel: None,
             note_input: String::new(),
-            note_input_id: text_input::Id::unique(),
+            note_input_id: Id::unique(),
         };
 
         // Load CLI-specified target files if provided
@@ -895,7 +852,7 @@ impl Application for RpdfApp {
                     }
                     Err(PdfOpenError::PasswordRequired) => {
                         app.password_prompt_path = Some(target.path);
-                        startup_cmds.push(text_input::focus(app.password_input_id.clone()));
+                        startup_cmds.push(iced::widget::operation::focus(app.password_input_id.clone()));
                     }
                     Err(_) => {}
                 }
@@ -903,7 +860,7 @@ impl Application for RpdfApp {
         }
 
         // Restore tab session from SQLite database
-        let startup_command = Command::none();
+        let startup_command = Task::none();
         if app.settings.main_window.restore_tabs {
         if let Some(ref db_mgr) = app.db {
             if let Ok(saved_tabs) = db_mgr.load_tabs() {
@@ -956,10 +913,10 @@ impl Application for RpdfApp {
         }
 
         let scroll_cmd = app.scroll_to_active_page();
-        (app, Command::batch([startup_command, scroll_cmd, Command::batch(startup_cmds)]))
+        (app, Task::batch([startup_command, scroll_cmd, Task::batch(startup_cmds)]))
     }
 
-    fn title(&self) -> String {
+    pub fn title(&self) -> String {
         match self.active_tab_index.and_then(|idx| self.tabs.get(idx)) {
             Some(tab) => format!(
                 "rubedopdf  •  {} (Page {} of {})",
@@ -971,7 +928,7 @@ impl Application for RpdfApp {
         }
     }
 
-    fn theme(&self) -> Self::Theme {
+    pub fn theme(&self) -> Theme {
         if self.settings.main_window.light_theme {
             Theme::Light
         } else {
@@ -979,28 +936,44 @@ impl Application for RpdfApp {
         }
     }
 
-    fn scale_factor(&self) -> f64 {
-        self.settings.main_window.clamped_ui_scale()
+    pub fn scale_factor(&self) -> f32 {
+        self.settings.main_window.clamped_ui_scale() as f32
     }
 
-    fn subscription(&self) -> iced::Subscription<Self::Message> {
-        let events_sub = subscription::events_with(|event, status| match event {
-            Event::Keyboard(keyboard::Event::KeyPressed { key_code, modifiers }) => {
-                use keyboard::KeyCode as K;
+    pub fn subscription(&self) -> Subscription<Message> {
+        let events_sub = iced::event::listen_with(|event, status, _window_id| match event {
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                use keyboard::key::Named;
                 // A focused text input captures every key it receives. Only let through keys that
                 // can't be text: Ctrl/Alt combos, function keys and Escape.
                 let always = modifiers.command()
                     || modifiers.alt()
-                    || matches!(key_code, K::Escape | K::F1 | K::F2 | K::F3 | K::F4 | K::F5 | K::F6
-                        | K::F7 | K::F8 | K::F9 | K::F10 | K::F11 | K::F12);
+                    || matches!(
+                        key,
+                        keyboard::Key::Named(
+                            Named::Escape
+                                | Named::F1
+                                | Named::F2
+                                | Named::F3
+                                | Named::F4
+                                | Named::F5
+                                | Named::F6
+                                | Named::F7
+                                | Named::F8
+                                | Named::F9
+                                | Named::F10
+                                | Named::F11
+                                | Named::F12
+                        )
+                    );
                 (status == iced::event::Status::Ignored || always)
-                    .then_some(Message::KeyPressed(key_code, modifiers))
+                    .then_some(Message::KeyPressed(key, modifiers))
             }
             Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) => {
                 Some(Message::ModifiersChanged(mods))
             }
-            Event::Window(iced::window::Event::Resized { width, height }) => {
-                Some(Message::WindowResized(width, height))
+            Event::Window(iced::window::Event::Resized(size)) => {
+                Some(Message::WindowResized(size.width as u32, size.height as u32))
             }
             Event::Window(iced::window::Event::Focused) => Some(Message::CheckActiveFileChanged),
             Event::Window(iced::window::Event::FileHovered(_)) => Some(Message::FileHovered),
@@ -1018,7 +991,7 @@ impl Application for RpdfApp {
             _ => None,
         });
         if self.active_tab().is_some() {
-            iced::Subscription::batch([
+            Subscription::batch([
                 events_sub,
                 iced::time::every(std::time::Duration::from_secs(2))
                     .map(|_| Message::CheckActiveFileChanged),
@@ -1028,7 +1001,7 @@ impl Application for RpdfApp {
         }
     }
 
-    fn update(&mut self, message: Message) -> Command<Message> {
+    pub fn update(&mut self, message: Message) -> Task<Message> {
         // In continuous mode the scroll offset is absolute, so anything that changes page
         // geometry or swaps the visible document must scroll back to the current page.
         let reanchor = matches!(
@@ -1051,22 +1024,22 @@ impl Application for RpdfApp {
         );
         let cmd = self.update_inner(message);
         if reanchor {
-            Command::batch([cmd, self.scroll_to_active_page()])
+            Task::batch([cmd, self.scroll_to_active_page()])
         } else {
             cmd
         }
     }
 
-    fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self) -> Element<'_, Message> {
         let active_tab = self.active_tab_index.and_then(|idx| self.tabs.get(idx));
 
         // Classic text menu bar (File / Edit / View / Tabs / Bookmarks / Help).
-        let mut menu_row = row![].spacing(2).align_items(Alignment::Center);
+        let mut menu_row = row![].spacing(2).align_y(Alignment::Center);
         for menu in ActiveMenu::ALL {
             let style = if self.active_menu == Some(menu) {
-                Self::style_sidebar_btn_active()
+                Self::style_sidebar_btn_active
             } else {
-                Self::style_menu_btn()
+                Self::style_menu_btn
             };
             menu_row = menu_row.push(
                 button(text(menu.title()).size(12.5))
@@ -1078,7 +1051,7 @@ impl Application for RpdfApp {
         let menu_bar_container = container(menu_row)
             .width(Length::Fill)
             .padding([2, 6])
-            .style(theme::Container::Custom(Box::new(ToolbarStyle)));
+            .style(toolbar_style);
         let open_menu = self.active_menu.and_then(|m| {
             let idx = ActiveMenu::ALL.iter().position(|&x| x == m)?;
             Some((idx, self.menu_entries(m)))
@@ -1093,7 +1066,7 @@ impl Application for RpdfApp {
         .into();
 
         // Graphical Multi-tab Bar
-        let mut tab_row = row![].spacing(4).align_items(Alignment::Center);
+        let mut tab_row = row![].spacing(4).align_y(Alignment::Center);
         for (i, tab) in self.tabs.iter().enumerate() {
             let raw_title = tab.path.file_name().unwrap_or_default().to_string_lossy();
             let title_text = if raw_title.chars().count() > 34 {
@@ -1109,65 +1082,63 @@ impl Application for RpdfApp {
                     .padding([4, 8])
                     .style(Self::style_tab_label(is_active))
                     .on_press(Message::SetActiveTab(i)),
-                format!("{}\n{}", raw_title, tab.path.to_string_lossy()),
+                text(format!("{}\n{}", raw_title, tab.path.to_string_lossy())).size(12.0),
                 tooltip::Position::Bottom,
             )
-            .style(theme::Container::Custom(Box::new(TooltipStyle)));
+            .style(tooltip_style);
 
             let close_btn = tooltip(
                 button(
                     text("×")
                         .size(13.0)
-                        .horizontal_alignment(iced::alignment::Horizontal::Center)
-                        .vertical_alignment(iced::alignment::Vertical::Center),
+                        .align_x(iced::alignment::Horizontal::Center)
+                        .align_y(iced::alignment::Vertical::Center),
                 )
                 .width(Length::Fixed(24.0))
                 .height(Length::Fixed(24.0))
                 .padding(0)
-                .style(Self::style_tab_close_btn())
+                .style(Self::style_tab_close_btn)
                 .on_press(Message::CloseTab(i)),
                 "Close tab (Ctrl+W)",
                 tooltip::Position::Bottom,
             )
-            .style(theme::Container::Custom(Box::new(TooltipStyle)));
+            .style(tooltip_style);
 
             let tab_card = container(
                 row![title_btn, close_btn]
                     .spacing(2)
-                    .align_items(Alignment::Center),
+                    .align_y(Alignment::Center),
             )
-            .padding([2, 4, 2, 4])
-            .style(theme::Container::Custom(Box::new(TabCardStyle {
-                active: is_active,
-            })));
+            .padding(iced::Padding { top: 2.0, right: 4.0, bottom: 2.0, left: 4.0 })
+            .style(tab_card_style(is_active));
 
             tab_row = tab_row.push(tab_card);
         }
 
         let tabs_scroll = scrollable(tab_row)
             .direction(scrollable::Direction::Horizontal(
-                scrollable::Properties::new().width(4).scroller_width(4),
+                scrollable::Scrollbar::new().width(4).scroller_width(4),
             ))
             .width(Length::Shrink);
 
         let new_tab_btn = tooltip(
             button(text("+").size(14.0))
                 .padding([3, 9])
-                .style(Self::style_menu_btn())
+                .style(Self::style_menu_btn)
                 .on_press(Message::TriggerFilePicker),
             "Open PDF (Ctrl+O)",
             tooltip::Position::Bottom,
         )
-        .style(theme::Container::Custom(Box::new(TooltipStyle)));
+        .style(tooltip_style);
 
         let tab_bar = container(
             row![tabs_scroll, new_tab_btn]
                 .spacing(4)
-                .align_items(Alignment::Center),
+                .align_y(Alignment::Center),
         )
         .width(Length::Fill)
-        .padding([5, 8, 0, 8])
-        .style(theme::Container::Custom(Box::new(TabBarStyle)));
+        .padding(iced::Padding { top: 5.0, right: 8.0, bottom: 0.0, left: 8.0 })
+        .style(tab_bar_style);
 
         // SumatraPDF-style compact navigation controls
         let total_pages_str = active_tab
@@ -1183,7 +1154,7 @@ impl Application for RpdfApp {
             Self::tip(
                 button(toolbar_icon(IconKind::PrevPage, false))
                     .padding([5, 7])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::PrevPage),
                 "Previous page (P)",
             ),
@@ -1197,18 +1168,18 @@ impl Application for RpdfApp {
             Self::tip(
                 button(toolbar_icon(IconKind::NextPage, false))
                     .padding([5, 7])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::NextPage),
                 "Next page (N)",
             ),
         ]
         .spacing(4)
-        .align_items(Alignment::Center);
+        .align_y(Alignment::Center);
 
         let sep = || {
-            container(Space::new(Length::Fixed(1.0), Length::Fixed(18.0)))
+            container(Space::new().width(Length::Fixed(1.0)).height(Length::Fixed(18.0)))
                 .padding([0, 3])
-                .style(theme::Container::Custom(Box::new(ToolbarStyle)))
+                .style(toolbar_style)
         };
 
         let toolbar_content = row![
@@ -1216,9 +1187,9 @@ impl Application for RpdfApp {
                 button(toolbar_icon(IconKind::Sidebar, self.sidebar_visible))
                     .padding([5, 7])
                     .style(if self.sidebar_visible {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::ToggleSidebar),
                 "Toggle sidebar (F12)",
@@ -1229,35 +1200,35 @@ impl Application for RpdfApp {
             Self::tip(
                 button(toolbar_icon(IconKind::ZoomOut, false))
                     .padding([5, 7])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::ZoomOut),
                 "Zoom out (-)",
             ),
             Self::tip(
                 button(text(format!("{}%", zoom_pct)).size(12.5))
                     .padding([5, 8])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::ZoomActual),
                 "Actual size (Ctrl+1)",
             ),
             Self::tip(
                 button(toolbar_icon(IconKind::ZoomIn, false))
                     .padding([5, 7])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::ZoomIn),
                 "Zoom in (+)",
             ),
             Self::tip(
                 button(toolbar_icon(IconKind::FitWidth, false))
                     .padding([5, 7])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::FitWidth),
                 "Fit width (Ctrl+3)",
             ),
             Self::tip(
                 button(toolbar_icon(IconKind::FitPage, false))
                     .padding([5, 7])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::FitPage),
                 "Fit page (Ctrl+2)",
             ),
@@ -1266,9 +1237,9 @@ impl Application for RpdfApp {
                 button(toolbar_icon(IconKind::Continuous, is_continuous))
                     .padding([5, 7])
                     .style(if is_continuous {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::ToggleContinuous),
                 "Toggle continuous scroll (C)",
@@ -1277,9 +1248,9 @@ impl Application for RpdfApp {
                 button(toolbar_icon(IconKind::Invert, is_inverted))
                     .padding([5, 7])
                     .style(if is_inverted {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::ToggleInvertLightness),
                 "Invert page lightness (Ctrl+I)",
@@ -1287,25 +1258,25 @@ impl Application for RpdfApp {
             Self::tip(
                 button(toolbar_icon(IconKind::RotateLeft, false))
                     .padding([5, 7])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::RotateLeft),
                 "Rotate left (Ctrl+Shift+Left)",
             ),
             Self::tip(
                 button(toolbar_icon(IconKind::RotateRight, false))
                     .padding([5, 7])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::RotateRight),
                 "Rotate right (Ctrl+Shift+Right)",
             ),
-            Space::with_width(Length::Fill),
+            Space::new().width(Length::Fill),
             Self::tip(
                 button(toolbar_icon(IconKind::SelectText, self.text_select_mode))
                     .padding([5, 7])
                     .style(if self.text_select_mode {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::ToggleTextSelectMode),
                 "Select text to copy (Shift+Drag anytime)",
@@ -1314,9 +1285,9 @@ impl Application for RpdfApp {
                 button(toolbar_icon(IconKind::Find, self.search_open))
                     .padding([5, 7])
                     .style(if self.search_open {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::ToggleSearch),
                 "Find text (Ctrl+F)",
@@ -1324,18 +1295,18 @@ impl Application for RpdfApp {
             Self::tip(
                 button(toolbar_icon(IconKind::Bookmark, true))
                     .padding([5, 7])
-                    .style(Self::style_primary())
+                    .style(Self::style_primary)
                     .on_press(Message::AddBookmark),
                 "Bookmark current page",
             ),
         ]
         .spacing(4)
-        .align_items(Alignment::Center);
+        .align_y(Alignment::Center);
 
         let toolbar = container(toolbar_content)
             .width(Length::Fill)
             .padding([6, 8])
-            .style(theme::Container::Custom(Box::new(ToolbarStyle)));
+            .style(toolbar_style);
 
         // Text Search bar overlay panel
         let search_bar = if self.search_open {
@@ -1349,55 +1320,55 @@ impl Application for RpdfApp {
                     .width(Length::Fixed(240.0)),
                 button(text("Find").size(12.0))
                     .padding([6, 12])
-                    .style(Self::style_primary())
+                    .style(Self::style_primary)
                     .on_press(Message::SearchSubmit),
                 Self::tip(
                     button(text("Prev").size(12.0))
                         .padding([6, 10])
-                        .style(Self::style_secondary())
+                        .style(Self::style_secondary)
                         .on_press(Message::FindPrev),
                     "Previous match (Shift+F3)",
                 ),
                 Self::tip(
                     button(text("Next").size(12.0))
                         .padding([6, 10])
-                        .style(Self::style_secondary())
+                        .style(Self::style_secondary)
                         .on_press(Message::FindNext),
                     "Next match (F3)",
                 ),
             ]
             .spacing(8)
-            .align_items(Alignment::Center);
+            .align_y(Alignment::Center);
 
             if self.search_no_matches {
                 search_row = search_row.push(
                     text("No matches")
                         .size(12.0)
-                        .style(theme::Text::Color(self.error_text_color())),
+                        .color(self.error_text_color()),
                 );
             }
 
-            search_row = search_row.push(Space::with_width(Length::Fill));
+            search_row = search_row.push(Space::new().width(Length::Fill));
             search_row = search_row.push(
                 button(
                     text("×")
                         .size(13.0)
-                        .horizontal_alignment(iced::alignment::Horizontal::Center)
-                        .vertical_alignment(iced::alignment::Vertical::Center),
+                        .align_x(iced::alignment::Horizontal::Center)
+                        .align_y(iced::alignment::Vertical::Center),
                 )
                 .width(Length::Fixed(24.0))
                 .height(Length::Fixed(24.0))
                 .padding(0)
-                .style(Self::style_tab_close_btn())
+                .style(Self::style_tab_close_btn)
                 .on_press(Message::ToggleSearch),
             );
 
             container(search_row)
                 .width(Length::Fill)
                 .padding([6, 12])
-                .style(theme::Container::Custom(Box::new(ToolbarStyle)))
+                .style(toolbar_style)
         } else {
-            container(Space::with_height(Length::Fixed(0.0)))
+            container(Space::new().height(Length::Fixed(0.0)))
         };
 
         // Get main view rendering active tab
@@ -1429,24 +1400,24 @@ impl Application for RpdfApp {
                     text("Welcome to RubedoPDF").size(22.0),
                     text("Open or drag-and-drop a PDF to begin reading.")
                         .size(14.0)
-                        .style(theme::Text::Color(self.muted_text_color())),
+                        .color(self.muted_text_color()),
                     button(text("Open PDF File...").size(13.5))
                         .padding([8, 16])
-                        .style(Self::style_primary())
+                        .style(Self::style_primary)
                         .on_press(Message::TriggerFilePicker),
                 ]
                 .spacing(12)
-                .align_items(Alignment::Center);
+                .align_x(Alignment::Center);
 
                 if !self.recent_files.is_empty() {
                     let mut recent_col = column![
-                        Space::with_height(Length::Fixed(12.0)),
+                        Space::new().height(Length::Fixed(12.0)),
                         text("Recent Documents")
                             .size(14.0)
-                            .style(theme::Text::Color(self.accent_heading_color())),
+                            .color(self.accent_heading_color()),
                     ]
                     .spacing(6)
-                    .align_items(Alignment::Center);
+                    .align_x(Alignment::Center);
 
                     for path in self.recent_files.iter().take(8) {
                         let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
@@ -1456,13 +1427,13 @@ impl Application for RpdfApp {
                                     text(name).size(13.0),
                                     text(path.to_string_lossy().to_string())
                                         .size(11.0)
-                                        .style(theme::Text::Color(self.muted_text_color())),
+                                        .color(self.muted_text_color()),
                                 ]
                                 .spacing(2),
                             )
                             .width(Length::Fixed(420.0))
                             .padding([6, 12])
-                            .style(Self::style_sidebar_btn())
+                            .style(Self::style_sidebar_btn)
                             .on_press(Message::OpenFile(path.clone())),
                         );
                     }
@@ -1472,8 +1443,8 @@ impl Application for RpdfApp {
                 container(welcome)
                     .width(Length::Fill)
                     .height(Length::Fill)
-                    .center_x()
-                    .center_y()
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill)
                     .into()
             }
         };
@@ -1482,9 +1453,9 @@ impl Application for RpdfApp {
             container(main_view)
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .center_x()
-                .center_y()
-                .style(theme::Container::Custom(Box::new(PresentationBackdropStyle)))
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .style(presentation_backdrop_style)
                 .into()
         } else {
             main_view
@@ -1498,34 +1469,34 @@ impl Application for RpdfApp {
                         row![
                             text("Document Outline")
                                 .size(14.0)
-                                .style(theme::Text::Color(self.accent_heading_color())),
-                            Space::with_width(Length::Fill),
+                                .color(self.accent_heading_color()),
+                            Space::new().width(Length::Fill),
                             tooltip(
                                 button(
                                     text("×")
                                         .size(13.0)
-                                        .horizontal_alignment(iced::alignment::Horizontal::Center)
-                                        .vertical_alignment(iced::alignment::Vertical::Center),
+                                        .align_x(iced::alignment::Horizontal::Center)
+                                        .align_y(iced::alignment::Vertical::Center),
                                 )
                                 .width(Length::Fixed(24.0))
                                 .height(Length::Fixed(24.0))
                                 .padding(0)
-                                .style(Self::style_tab_close_btn())
+                                .style(Self::style_tab_close_btn)
                                 .on_press(Message::ToggleSidebar),
                                 "Hide sidebar (F12)",
                                 tooltip::Position::Bottom,
                             )
-                            .style(theme::Container::Custom(Box::new(TooltipStyle))),
+                            .style(tooltip_style),
                         ]
-                        .align_items(Alignment::Center),
-                        Space::with_height(Length::Fixed(6.0)),
+                        .align_y(Alignment::Center),
+                        Space::new().height(Length::Fixed(6.0)),
                     ].spacing(4);
 
                     if tab.outline.is_empty() {
                         sidebar_col = sidebar_col.push(
                             text("No outline available.")
                                 .size(12.0)
-                                .style(theme::Text::Color(self.muted_text_color()))
+                                .color(self.muted_text_color())
                         );
                     } else {
                         let mut outline_list = column![].spacing(2);
@@ -1550,7 +1521,7 @@ impl Application for RpdfApp {
                                 skip_above_depth = Some(item.depth);
                             }
 
-                            let indent_space = Space::with_width(Length::Fixed(item.depth as f32 * 12.0));
+                            let indent_space = Space::new().width(Length::Fixed(item.depth as f32 * 12.0));
 
                             let collapse_element: Element<'_, Message> = if item.has_children {
                                 let collapsed = tab.collapsed_outlines.contains(&item.index);
@@ -1562,19 +1533,19 @@ impl Application for RpdfApp {
                                 .width(Length::Fixed(24.0))
                                 .height(Length::Fixed(24.0))
                                 .padding(6)
-                                .style(Self::style_menu_btn())
+                                .style(Self::style_menu_btn)
                                 .on_press(Message::ToggleOutlineCollapse(item.index))
                                 .into()
                             } else {
                                 container(
                                     text("•")
                                         .size(11.0)
-                                        .style(theme::Text::Color(self.muted_text_color())),
+                                        .color(self.muted_text_color()),
                                 )
                                 .width(Length::Fixed(24.0))
                                 .height(Length::Fixed(24.0))
-                                .center_x()
-                                .center_y()
+                                .center_x(Length::Fill)
+                                .center_y(Length::Fill)
                                 .into()
                             };
 
@@ -1583,31 +1554,31 @@ impl Application for RpdfApp {
                                 collapse_element,
                                 button(text(&item.title).size(11.5))
                                     .style(if active_outline_idx == Some(item.index) {
-                                        Self::style_sidebar_btn_active()
+                                        Self::style_sidebar_btn_active
                                     } else {
-                                        Self::style_sidebar_btn()
+                                        Self::style_sidebar_btn
                                     })
                                     .width(Length::Fill)
                                     .on_press(Message::JumpToBookmark(item.page_index))
                             ]
-                            .align_items(Alignment::Center);
+                            .align_y(Alignment::Center);
 
                             outline_list = outline_list.push(item_row);
                         }
                         sidebar_col = sidebar_col.push(outline_list);
                     }
 
-                    sidebar_col = sidebar_col.push(Space::with_height(Length::Fixed(16.0)));
+                    sidebar_col = sidebar_col.push(Space::new().height(Length::Fixed(16.0)));
                     sidebar_col = sidebar_col.push(
                         text("Annotations")
                             .size(14.0)
-                            .style(theme::Text::Color(self.accent_heading_color())),
+                            .color(self.accent_heading_color()),
                     );
                     if tab.annotations.is_empty() {
                         sidebar_col = sidebar_col.push(
                             text("No highlights or notes.")
                                 .size(12.0)
-                                .style(theme::Text::Color(self.muted_text_color())),
+                                .color(self.muted_text_color()),
                         );
                     } else {
                         for a in &tab.annotations {
@@ -1620,38 +1591,38 @@ impl Application for RpdfApp {
                                 button(text(label).size(12.5))
                                     .padding([6, 8])
                                     .width(Length::Fill)
-                                    .style(Self::style_sidebar_btn())
+                                    .style(Self::style_sidebar_btn)
                                     .on_press(Message::JumpToBookmark(a.page)),
                                 button(
                                     text("×")
                                         .size(13.0)
-                                        .horizontal_alignment(iced::alignment::Horizontal::Center)
-                                        .vertical_alignment(iced::alignment::Vertical::Center),
+                                        .align_x(iced::alignment::Horizontal::Center)
+                                        .align_y(iced::alignment::Vertical::Center),
                                 )
                                 .width(Length::Fixed(24.0))
                                 .height(Length::Fixed(24.0))
                                 .padding(0)
-                                .style(Self::style_sidebar_btn())
+                                .style(Self::style_sidebar_btn)
                                 .on_press(Message::DeleteAnnotation(a.id)),
                             ]
                             .spacing(4)
-                            .align_items(Alignment::Center);
+                            .align_y(Alignment::Center);
                             sidebar_col = sidebar_col.push(a_row);
                         }
                     }
-                    sidebar_col = sidebar_col.push(Space::with_height(Length::Fixed(10.0)));
+                    sidebar_col = sidebar_col.push(Space::new().height(Length::Fixed(10.0)));
                     sidebar_col = sidebar_col.push(
                         text("Bookmarks")
                             .size(14.0)
-                            .style(theme::Text::Color(self.accent_heading_color()))
+                            .color(self.accent_heading_color())
                     );
-                    sidebar_col = sidebar_col.push(Space::with_height(Length::Fixed(6.0)));
+                    sidebar_col = sidebar_col.push(Space::new().height(Length::Fixed(6.0)));
 
                     if tab.bookmarks.is_empty() {
                         sidebar_col = sidebar_col.push(
                             text("No bookmarks added.")
                                 .size(12.0)
-                                .style(theme::Text::Color(self.muted_text_color()))
+                                .color(self.muted_text_color())
                         );
                     } else {
                         let mut bookmark_list = column![].spacing(3);
@@ -1660,28 +1631,28 @@ impl Application for RpdfApp {
                             bookmark_list = bookmark_list.push(
                                 row![
                                     button(text(format!("•  Page {}", page_idx + 1)).size(12.0))
-                                        .style(Self::style_sidebar_btn())
+                                        .style(Self::style_sidebar_btn)
                                         .width(Length::Fill)
                                         .on_press(Message::JumpToBookmark(page_idx)),
                                     tooltip(
                                         button(
                                             text("×")
                                                 .size(12.0)
-                                                .horizontal_alignment(iced::alignment::Horizontal::Center)
-                                                .vertical_alignment(iced::alignment::Vertical::Center),
+                                                .align_x(iced::alignment::Horizontal::Center)
+                                                .align_y(iced::alignment::Vertical::Center),
                                         )
                                         .width(Length::Fixed(24.0))
                                         .height(Length::Fixed(24.0))
                                         .padding(0)
-                                        .style(Self::style_tab_close_btn())
+                                        .style(Self::style_tab_close_btn)
                                         .on_press(Message::RemoveBookmark(page_idx)),
                                         "Remove bookmark",
                                         tooltip::Position::Bottom,
                                     )
-                                    .style(theme::Container::Custom(Box::new(TooltipStyle))),
+                                    .style(tooltip_style),
                                 ]
                                 .spacing(2)
-                                .align_items(Alignment::Center),
+                                .align_y(Alignment::Center),
                             );
                         }
                         sidebar_col = sidebar_col.push(bookmark_list);
@@ -1694,13 +1665,13 @@ impl Application for RpdfApp {
                         .width(Length::Fixed(260.0))
                         .height(Length::Fill)
                         .padding(12)
-                        .style(theme::Container::Custom(Box::new(SidebarStyle)))
+                        .style(sidebar_style)
                         .into()
                 }
-                None => container(Space::with_width(Length::Fixed(0.0))).into(),
+                None => container(Space::new().width(Length::Fixed(0.0))).into(),
             }
         } else {
-            container(Space::with_width(Length::Fixed(0.0))).into()
+            container(Space::new().width(Length::Fixed(0.0))).into()
         };
 
         let viewport_split = row![
@@ -1731,39 +1702,39 @@ impl Application for RpdfApp {
                     tooltip(
                         button(text(display_path).size(12.0))
                             .padding([1, 4])
-                            .style(Self::style_sidebar_btn())
+                            .style(Self::style_sidebar_btn)
                             .on_press(Message::CopyActiveFilePath),
-                        format!("{}\n(Click to copy path)", full_path),
-                        tooltip::Position::Top,
+                        text(format!("{}\n(Click to copy path)", full_path)).size(12.0),
+                tooltip::Position::Top,
                     )
-                    .style(theme::Container::Custom(Box::new(TooltipStyle)))
+                    .style(tooltip_style)
                     .into()
                 } else {
                     text("RubedoPDF  v0.1.1").size(12.0).into()
                 };
                 row![
                 left_widget,
-                Space::with_width(Length::Fill),
+                Space::new().width(Length::Fill),
                 text(format!(
                     "Page {}/{}",
                     tab.current_page + 1,
                     tab.canvas.page_count()
                 ))
                 .size(12.0),
-                Space::with_width(Length::Fixed(20.0)),
+                Space::new().width(Length::Fixed(20.0)),
                 text(format!(
                     "{}{}",
                     tab.canvas.view_mode().label(),
                     if tab.canvas.is_continuous() { ", Continuous" } else { "" }
                 ))
                 .size(12.0),
-                Space::with_width(Length::Fixed(20.0)),
+                Space::new().width(Length::Fixed(20.0)),
                 text(format!(
                     "Zoom: {}%",
                     (tab.canvas.scale() * 100.0).round() as i32
                 ))
                 .size(12.0),
-                Space::with_width(Length::Fixed(20.0)),
+                Space::new().width(Length::Fixed(20.0)),
                 text(if self.settings.document_view.invert_lightness { "Inverted" } else { "" }).size(12.0),
             ]
             }
@@ -1772,12 +1743,12 @@ impl Application for RpdfApp {
                     .size(12.0)
             ],
         }
-        .align_items(Alignment::Center);
+        .align_y(Alignment::Center);
 
         let status_bar = container(status_bar_content)
             .width(Length::Fill)
             .padding([6, 16])
-            .style(theme::Container::Custom(Box::new(StatusStyle)));
+            .style(status_style);
 
         // Layout Assembly
         let mut main_col = column![];
@@ -1799,17 +1770,17 @@ impl Application for RpdfApp {
                 container(
                     row![
                         text(format!("Error: {}", err)).size(13.0),
-                        Space::with_width(Length::Fill),
+                        Space::new().width(Length::Fill),
                         button(text("Dismiss").size(12.0))
                             .padding([4, 10])
-                            .style(Self::style_close_btn())
+                            .style(Self::style_close_btn)
                             .on_press(Message::CloseError),
                     ]
-                    .align_items(Alignment::Center),
+                    .align_y(Alignment::Center),
                 )
                 .width(Length::Fill)
                 .padding([8, 14])
-                .style(theme::Container::Custom(Box::new(ErrorBannerStyle))),
+                .style(error_banner_style),
             );
         }
 
@@ -1828,10 +1799,10 @@ impl Application for RpdfApp {
 }
 
 impl RpdfApp {
-    fn update_inner(&mut self, message: Message) -> Command<Message> {
+    fn update_inner(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::TriggerFilePicker => {
-                return Command::perform(
+                return Task::perform(
                     async move {
                         rfd::AsyncFileDialog::new()
                             .set_title("Open PDF Document")
@@ -1849,7 +1820,7 @@ impl RpdfApp {
             Message::OpenFile(path) => {
                 self.error_msg = None;
                 let path_clone = path.clone();
-                return Command::perform(
+                return Task::perform(
                     async move {
                         match PdfDocumentBackend::open_with_password(&path_clone, None) {
                             Ok(backend) => Message::LoadSuccess(Arc::new(backend), path_clone),
@@ -1871,7 +1842,7 @@ impl RpdfApp {
                     if tab.path == path {
                         self.active_tab_index = Some(idx);
                         self.page_input_value = (tab.current_page + 1).to_string();
-                        return Command::none();
+                        return Task::none();
                     }
                 }
 
@@ -1926,19 +1897,19 @@ impl RpdfApp {
             }
             Message::ReloadActiveTab => {
                 let Some(idx) = self.active_tab_index else {
-                    return Command::none();
+                    return Task::none();
                 };
                 let Some(tab) = self.tabs.get_mut(idx) else {
-                    return Command::none();
+                    return Task::none();
                 };
                 if tab.reloading {
-                    return Command::none();
+                    return Task::none();
                 }
                 tab.reloading = true;
                 self.error_msg = None;
                 let path = tab.path.clone();
                 let mtime = file_mtime(&path);
-                return Command::perform(
+                return Task::perform(
                     async move {
                         match PdfDocumentBackend::open(&path) {
                             Ok(backend) => Message::ReloadSuccess(Arc::new(backend), path, mtime),
@@ -1950,19 +1921,19 @@ impl RpdfApp {
             }
             Message::CheckActiveFileChanged => {
                 let Some(idx) = self.active_tab_index else {
-                    return Command::none();
+                    return Task::none();
                 };
                 let Some(tab) = self.tabs.get_mut(idx) else {
-                    return Command::none();
+                    return Task::none();
                 };
                 if tab.reloading {
-                    return Command::none();
+                    return Task::none();
                 }
                 if let Some(mtime) = file_mtime(&tab.path) {
                     if Some(mtime) != tab.last_modified {
                         tab.reloading = true;
                         let path = tab.path.clone();
-                        return Command::perform(
+                        return Task::perform(
                             async move {
                                 match PdfDocumentBackend::open(&path) {
                                     Ok(backend) => {
@@ -2012,7 +1983,7 @@ impl RpdfApp {
                 self.password_input.clear();
                 self.password_error = wrong_password
                     .then(|| "Incorrect password. Please try again.".to_string());
-                return text_input::focus(self.password_input_id.clone());
+                return iced::widget::operation::focus(self.password_input_id.clone());
             }
             Message::PasswordInputChanged(val) => {
                 self.password_input = val;
@@ -2020,7 +1991,7 @@ impl RpdfApp {
             Message::PasswordSubmit => {
                 if let Some(path) = self.password_prompt_path.clone() {
                     let pwd = std::mem::take(&mut self.password_input);
-                    return Command::perform(
+                    return Task::perform(
                         async move {
                             match PdfDocumentBackend::open_with_password(&path, Some(&pwd)) {
                                 Ok(backend) => Message::LoadSuccess(Arc::new(backend), path),
@@ -2104,7 +2075,7 @@ impl RpdfApp {
                 self.file_hovering = false;
                 if !path.is_file() || !is_pdf_extension(&path) {
                     self.error_msg = Some("Only PDF files can be opened via drag-and-drop.".to_string());
-                    return Command::none();
+                    return Task::none();
                 }
                 let canon = std::fs::canonicalize(&path).ok();
                 if let Some(existing_idx) = self.tabs.iter().position(|t| {
@@ -2282,7 +2253,7 @@ impl RpdfApp {
                 if self.hud_open {
                     self.hud_input = prefix;
                     self.update_hud_results();
-                    return text_input::focus(self.hud_input_id.clone());
+                    return iced::widget::operation::focus(self.hud_input_id.clone());
                 }
             }
             Message::HudInputChanged(input) => {
@@ -2429,15 +2400,15 @@ impl RpdfApp {
             }
             Message::HighlightSelection => {
                 let Some(idx) = self.active_tab_index else {
-                    return Command::none();
+                    return Task::none();
                 };
                 let Some(tab) = self.tabs.get_mut(idx) else {
-                    return Command::none();
+                    return Task::none();
                 };
                 let Some(sel) = tab.canvas.current_selection() else {
                     self.status_notice =
                         Some("Select text first (Shift+Drag) to highlight".to_string());
-                    return Command::none();
+                    return Task::none();
                 };
                 let file_path = tab.path.to_string_lossy().to_string();
                 let ann = if let Some(ref db_mgr) = self.db {
@@ -2467,18 +2438,18 @@ impl RpdfApp {
                 else {
                     self.status_notice =
                         Some("Select text first (Shift+Drag) to add a note".to_string());
-                    return Command::none();
+                    return Task::none();
                 };
                 self.note_dialog_sel = Some(sel);
                 self.note_input.clear();
-                return text_input::focus(self.note_input_id.clone());
+                return iced::widget::operation::focus(self.note_input_id.clone());
             }
             Message::NoteInputChanged(val) => {
                 self.note_input = val;
             }
             Message::NoteSubmit => {
                 let Some(sel) = self.note_dialog_sel.take() else {
-                    return Command::none();
+                    return Task::none();
                 };
                 let note = self.note_input.trim().to_string();
                 self.note_input.clear();
@@ -2562,13 +2533,13 @@ impl RpdfApp {
             Message::JumpToBookmark(page) => return self.go_to_page(page),
             Message::Quit => {
                 self.save_session();
-                return iced::window::close();
+                return iced::exit();
             }
             Message::ToggleSearch => {
                 self.search_open = !self.search_open;
                 self.search_no_matches = false;
                 if self.search_open {
-                    return text_input::focus(self.search_input_id.clone());
+                    return iced::widget::operation::focus(self.search_input_id.clone());
                 } else {
                     self.search_input.clear();
                     if let Some(idx) = self.active_tab_index {
@@ -2650,7 +2621,7 @@ impl RpdfApp {
                 }
             }
             Message::FocusPageInput => {
-                return text_input::focus(self.page_input_id.clone());
+                return iced::widget::operation::focus(self.page_input_id.clone());
             }
             Message::FindNext => {
                 if let Some(p) = self.find_match_page(true, false) {
@@ -2695,11 +2666,13 @@ impl RpdfApp {
                     return self.update(Message::TogglePresentation);
                 }
                 self.fullscreen = !self.fullscreen;
-                return iced::window::change_mode(if self.fullscreen {
+                let mode = if self.fullscreen {
                     iced::window::Mode::Fullscreen
                 } else {
                     iced::window::Mode::Windowed
-                });
+                };
+                return iced::window::oldest()
+                    .and_then(move |id| iced::window::set_mode(id, mode));
             }
             Message::TogglePresentation => {
                 if let Some(snap) = self.presentation.take() {
@@ -2712,17 +2685,19 @@ impl RpdfApp {
                             tab.canvas.set_zoom(snap.scale);
                         }
                     }
-                    return iced::window::change_mode(if self.fullscreen {
+                    let mode = if self.fullscreen {
                         iced::window::Mode::Fullscreen
                     } else {
                         iced::window::Mode::Windowed
-                    });
+                    };
+                    return iced::window::oldest()
+                        .and_then(move |id| iced::window::set_mode(id, mode));
                 } else {
                     let Some(idx) = self.active_tab_index else {
-                        return Command::none();
+                        return Task::none();
                     };
                     let Some(tab) = self.tabs.get(idx) else {
-                        return Command::none();
+                        return Task::none();
                     };
                     let snap = PresentationSnapshot {
                         view_mode: tab.canvas.view_mode(),
@@ -2743,7 +2718,8 @@ impl RpdfApp {
                         tab.canvas.set_continuous(false);
                         tab.canvas.fit_page(tab.current_page, vw, vh);
                     }
-                    return iced::window::change_mode(iced::window::Mode::Fullscreen);
+                    return iced::window::oldest()
+                        .and_then(|id| iced::window::set_mode(id, iced::window::Mode::Fullscreen));
                 }
             }
             Message::CloseDialogs => {
@@ -2760,7 +2736,7 @@ impl RpdfApp {
             }
             Message::OpenPrintDialog => {
                 let Some(current_page) = self.active_tab().map(|t| t.current_page) else {
-                    return Command::none();
+                    return Task::none();
                 };
                 self.show_properties = false;
                 self.show_shortcuts = false;
@@ -2804,13 +2780,13 @@ impl RpdfApp {
             }
             Message::PrintSubmit => {
                 let Some(tab) = self.active_tab() else {
-                    return Command::none();
+                    return Task::none();
                 };
                 let max_page = tab.canvas.page_count();
                 let current_page = tab.current_page;
                 let path = tab.path.clone();
                 let Some(ref mut st) = self.print_dialog else {
-                    return Command::none();
+                    return Task::none();
                 };
                 let page_spec = match st.range_mode {
                     PrintRangeMode::All => None,
@@ -2819,7 +2795,7 @@ impl RpdfApp {
                         Ok(norm) => Some(norm),
                         Err(e) => {
                             st.error = Some(e);
-                            return Command::none();
+                            return Task::none();
                         }
                     },
                 };
@@ -2835,7 +2811,7 @@ impl RpdfApp {
                     copies,
                     page_spec,
                 };
-                return Command::perform(async move { execute_print(job) }, Message::PrintFinished);
+                return Task::perform(async move { execute_print(job) }, Message::PrintFinished);
             }
             Message::PrintFinished(res) => match res {
                 Ok(msg) => {
@@ -2888,9 +2864,15 @@ impl RpdfApp {
                 let _ = self.settings.save(&self.settings_path);
                 self.refresh_recent_files();
             }
-            Message::KeyPressed(key_code, modifiers) => {
+            Message::KeyPressed(key, modifiers) => {
+                use keyboard::key::Named;
+                use keyboard::Key;
+                let char_lower = match &key {
+                    Key::Character(c) => Some(c.as_str().to_ascii_lowercase()),
+                    _ => None,
+                };
                 // F10 toggles keyboard menu bar navigation
-                if key_code == keyboard::KeyCode::F10 {
+                if matches!(key, Key::Named(Named::F10)) {
                     if self.active_menu.is_some() {
                         self.active_menu = None;
                         self.menu_selected_index = None;
@@ -2898,26 +2880,26 @@ impl RpdfApp {
                         self.active_menu = Some(ActiveMenu::File);
                         self.menu_selected_index = Some(0);
                     }
-                    return Command::none();
+                    return Task::none();
                 }
 
                 // Trap & route keys when a dropdown menu is open
                 if let Some(active) = self.active_menu {
-                    match key_code {
-                        keyboard::KeyCode::Escape => {
+                    match key {
+                        Key::Named(Named::Escape) => {
                             self.active_menu = None;
                             self.menu_selected_index = None;
                         }
-                        keyboard::KeyCode::Down => {
+                        Key::Named(Named::ArrowDown) => {
                             self.menu_selected_index = self.step_menu_selection(active, 1);
                         }
-                        keyboard::KeyCode::Up => {
+                        Key::Named(Named::ArrowUp) => {
                             self.menu_selected_index = self.step_menu_selection(active, -1);
                         }
-                        keyboard::KeyCode::Right | keyboard::KeyCode::Left => {
+                        Key::Named(Named::ArrowRight) | Key::Named(Named::ArrowLeft) => {
                             let idx = ActiveMenu::ALL.iter().position(|&m| m == active).unwrap_or(0);
                             let len = ActiveMenu::ALL.len();
-                            let next = if key_code == keyboard::KeyCode::Right {
+                            let next = if matches!(key, Key::Named(Named::ArrowRight)) {
                                 (idx + 1) % len
                             } else {
                                 (idx + len - 1) % len
@@ -2925,7 +2907,7 @@ impl RpdfApp {
                             self.active_menu = Some(ActiveMenu::ALL[next]);
                             self.menu_selected_index = Some(0);
                         }
-                        keyboard::KeyCode::Enter => {
+                        Key::Named(Named::Enter) => {
                             if let Some(sel) = self.menu_selected_index {
                                 if let Some(MenuEntry::Item { message, .. }) =
                                     self.menu_entries(active).into_iter().nth(sel)
@@ -2938,151 +2920,150 @@ impl RpdfApp {
                         }
                         _ => {}
                     }
-                    return Command::none();
+                    return Task::none();
                 }
 
                 // Trap background shortcuts when a modal dialog (Password / Properties / Shortcuts) is open
                 if self.password_prompt_path.is_some() {
-                    match key_code {
-                        keyboard::KeyCode::Escape => return self.update(Message::PasswordCancel),
-                        keyboard::KeyCode::Q if modifiers.command() => {
-                            return self.update(Message::Quit);
-                        }
-                        _ => {}
+                    if matches!(key, Key::Named(Named::Escape)) {
+                        return self.update(Message::PasswordCancel);
                     }
-                    return Command::none();
+                    if modifiers.command() && char_lower.as_deref() == Some("q") {
+                        return self.update(Message::Quit);
+                    }
+                    return Task::none();
                 }
 
                 if self.note_dialog_sel.is_some() {
-                    match key_code {
-                        keyboard::KeyCode::Escape => return self.update(Message::NoteCancel),
-                        keyboard::KeyCode::Q if modifiers.command() => {
-                            return self.update(Message::Quit);
-                        }
-                        _ => {}
+                    if matches!(key, Key::Named(Named::Escape)) {
+                        return self.update(Message::NoteCancel);
                     }
-                    return Command::none();
+                    if modifiers.command() && char_lower.as_deref() == Some("q") {
+                        return self.update(Message::Quit);
+                    }
+                    return Task::none();
                 }
 
                 if self.print_dialog.is_some() {
-                    match key_code {
-                        keyboard::KeyCode::Escape => return self.update(Message::ClosePrintDialog),
-                        keyboard::KeyCode::Q if modifiers.command() => {
-                            return self.update(Message::Quit);
-                        }
-                        _ => {}
+                    if matches!(key, Key::Named(Named::Escape)) {
+                        return self.update(Message::ClosePrintDialog);
                     }
-                    return Command::none();
+                    if modifiers.command() && char_lower.as_deref() == Some("q") {
+                        return self.update(Message::Quit);
+                    }
+                    return Task::none();
                 }
 
                 if self.show_properties || self.show_shortcuts || self.show_preferences {
-                    match key_code {
-                        keyboard::KeyCode::Escape => {
-                            self.show_properties = false;
-                            self.show_shortcuts = false;
-                            self.show_preferences = false;
+                    if matches!(key, Key::Named(Named::Escape)) {
+                        self.show_properties = false;
+                        self.show_shortcuts = false;
+                        self.show_preferences = false;
+                    } else if modifiers.command() {
+                        match char_lower.as_deref() {
+                            Some(",") => return self.update(Message::TogglePreferences),
+                            Some("d") => return self.update(Message::ToggleProperties),
+                            Some("q") => return self.update(Message::Quit),
+                            _ => {}
                         }
-                        keyboard::KeyCode::Comma if modifiers.command() => {
-                            return self.update(Message::TogglePreferences);
-                        }
-                        keyboard::KeyCode::D if modifiers.command() => {
-                            return self.update(Message::ToggleProperties);
-                        }
-                        keyboard::KeyCode::Q if modifiers.command() => {
-                            return self.update(Message::Quit);
-                        }
-                        _ => {}
                     }
-                    return Command::none();
+                    return Task::none();
                 }
 
                 // Global Ctrl/Cmd + Alt UI Scale Shortcuts
                 if modifiers.command() && modifiers.alt() {
-                    match key_code {
-                        keyboard::KeyCode::Equals
-                        | keyboard::KeyCode::Plus
-                        | keyboard::KeyCode::NumpadAdd => return self.update(Message::UiScaleUp),
-                        keyboard::KeyCode::Minus
-                        | keyboard::KeyCode::NumpadSubtract => return self.update(Message::UiScaleDown),
-                        keyboard::KeyCode::Key0
-                        | keyboard::KeyCode::Numpad0 => return self.update(Message::SetUiScale(1.0)),
+                    match char_lower.as_deref() {
+                        Some("=") | Some("+") => return self.update(Message::UiScaleUp),
+                        Some("-") | Some("_") => return self.update(Message::UiScaleDown),
+                        Some("0") => return self.update(Message::SetUiScale(1.0)),
                         _ => {}
                     }
                 }
 
                 // Global Ctrl/Cmd Shortcuts
                 if modifiers.command() {
-                    match key_code {
-                        keyboard::KeyCode::O => return self.update(Message::TriggerFilePicker),
-                        keyboard::KeyCode::W => {
-                            if let Some(idx) = self.active_tab_index {
-                                return self.update(Message::CloseTab(idx));
+                    if let Some(ch) = char_lower.as_deref() {
+                        match ch {
+                            "o" => return self.update(Message::TriggerFilePicker),
+                            "w" => {
+                                if let Some(idx) = self.active_tab_index {
+                                    return self.update(Message::CloseTab(idx));
+                                }
                             }
+                            "q" => return self.update(Message::Quit),
+                            "f" => return self.update(Message::ToggleSearch),
+                            "g" => return self.update(Message::FocusPageInput),
+                            "d" => return self.update(Message::ToggleProperties),
+                            "p" => return self.update(Message::OpenPrintDialog),
+                            "," => return self.update(Message::TogglePreferences),
+                            "c" => return self.update(Message::CopySelection),
+                            "a" => return self.update(Message::SelectAllPage),
+                            "h" => return self.update(Message::HighlightSelection),
+                            "m" => return self.update(Message::OpenNoteDialog),
+                            "i" => return self.update(Message::ToggleInvertLightness),
+                            "r" => return self.update(Message::ReloadActiveTab),
+                            "t" if modifiers.shift() => return self.update(Message::ReopenClosedTab),
+                            "1" => return self.update(Message::ZoomActual),
+                            "2" => return self.update(Message::FitPage),
+                            "3" => return self.update(Message::FitWidth),
+                            "6" => return self.update(Message::SetViewMode(ViewMode::Single)),
+                            "7" => return self.update(Message::SetViewMode(ViewMode::Facing)),
+                            "8" => return self.update(Message::SetViewMode(ViewMode::Book)),
+                            _ => {}
                         }
-                        keyboard::KeyCode::Q => return self.update(Message::Quit),
-                        keyboard::KeyCode::F => return self.update(Message::ToggleSearch),
-                        keyboard::KeyCode::G => return self.update(Message::FocusPageInput),
-                        keyboard::KeyCode::D => return self.update(Message::ToggleProperties),
-                        keyboard::KeyCode::P => return self.update(Message::OpenPrintDialog),
-                        keyboard::KeyCode::Comma => return self.update(Message::TogglePreferences),
-                        keyboard::KeyCode::C => return self.update(Message::CopySelection),
-                        keyboard::KeyCode::A => return self.update(Message::SelectAllPage),
-                        keyboard::KeyCode::H => return self.update(Message::HighlightSelection),
-                        keyboard::KeyCode::M => return self.update(Message::OpenNoteDialog),
-                        keyboard::KeyCode::I => return self.update(Message::ToggleInvertLightness),
-                        keyboard::KeyCode::R => return self.update(Message::ReloadActiveTab),
-                        keyboard::KeyCode::T if modifiers.shift() => {
-                            return self.update(Message::ReopenClosedTab);
-                        }
-                        keyboard::KeyCode::Key1 => return self.update(Message::ZoomActual),
-                        keyboard::KeyCode::Key2 => return self.update(Message::FitPage),
-                        keyboard::KeyCode::Key3 => return self.update(Message::FitWidth),
-                        keyboard::KeyCode::Key6 => return self.update(Message::SetViewMode(ViewMode::Single)),
-                        keyboard::KeyCode::Key7 => return self.update(Message::SetViewMode(ViewMode::Facing)),
-                        keyboard::KeyCode::Key8 => return self.update(Message::SetViewMode(ViewMode::Book)),
-                        keyboard::KeyCode::Tab => {
+                    }
+                    match key {
+                        Key::Named(Named::Tab) => {
                             if modifiers.shift() {
                                 return self.update(Message::PrevTab);
                             } else {
                                 return self.update(Message::NextTab);
                             }
                         }
-                        keyboard::KeyCode::Right if modifiers.shift() => return self.update(Message::RotateRight),
-                        keyboard::KeyCode::Left if modifiers.shift() => return self.update(Message::RotateLeft),
+                        Key::Named(Named::ArrowRight) if modifiers.shift() => {
+                            return self.update(Message::RotateRight);
+                        }
+                        Key::Named(Named::ArrowLeft) if modifiers.shift() => {
+                            return self.update(Message::RotateLeft);
+                        }
                         _ => {}
                     }
                 }
 
                 // Global Fn Key Shortcuts
-                match key_code {
-                    keyboard::KeyCode::F3 => {
+                match key {
+                    Key::Named(Named::F3) => {
                         if modifiers.shift() {
                             return self.update(Message::FindPrev);
                         } else {
                             return self.update(Message::FindNext);
                         }
                     }
-                    keyboard::KeyCode::Up if self.hud_open => {
+                    Key::Named(Named::ArrowUp) if self.hud_open => {
                         self.hud_selected_index = self.hud_selected_index.saturating_sub(1);
                     }
-                    keyboard::KeyCode::Down if self.hud_open => {
+                    Key::Named(Named::ArrowDown) if self.hud_open => {
                         if self.hud_selected_index + 1 < self.hud_results.len() {
                             self.hud_selected_index += 1;
                         }
                     }
-                    keyboard::KeyCode::F5 => return self.update(Message::TogglePresentation),
-                    keyboard::KeyCode::F8 => return self.update(Message::ToggleToolbar),
-                    keyboard::KeyCode::F11 => return self.update(Message::ToggleFullscreen),
-                    keyboard::KeyCode::F12 => return self.update(Message::ToggleSidebar),
-                    keyboard::KeyCode::Right if self.presentation.is_some() && !self.hud_open => {
+                    Key::Named(Named::F5) => return self.update(Message::TogglePresentation),
+                    Key::Named(Named::F8) => return self.update(Message::ToggleToolbar),
+                    Key::Named(Named::F11) => return self.update(Message::ToggleFullscreen),
+                    Key::Named(Named::F12) => return self.update(Message::ToggleSidebar),
+                    Key::Named(Named::ArrowRight) if self.presentation.is_some() && !self.hud_open => {
                         return self.update(Message::NextPage);
                     }
-                    keyboard::KeyCode::Left if self.presentation.is_some() && !self.hud_open => {
+                    Key::Named(Named::ArrowLeft) if self.presentation.is_some() && !self.hud_open => {
                         return self.update(Message::PrevPage);
                     }
-                    keyboard::KeyCode::C if !self.hud_open && !self.search_open => return self.update(Message::ToggleContinuous),
-                    keyboard::KeyCode::R if !self.hud_open && !self.search_open => return self.update(Message::ReloadActiveTab),
-                    keyboard::KeyCode::Escape => {
+                    _ if char_lower.as_deref() == Some("c") && !self.hud_open && !self.search_open => {
+                        return self.update(Message::ToggleContinuous);
+                    }
+                    _ if char_lower.as_deref() == Some("r") && !self.hud_open && !self.search_open => {
+                        return self.update(Message::ReloadActiveTab);
+                    }
+                    Key::Named(Named::Escape) => {
                         self.status_notice = None;
                         if let Some(idx) = self.active_tab_index {
                             if let Some(tab) = self.tabs.get_mut(idx) {
@@ -3114,36 +3095,40 @@ impl RpdfApp {
                             }
                         }
                     }
-                    keyboard::KeyCode::Equals | keyboard::KeyCode::NumpadAdd => {
+                    _ if matches!(char_lower.as_deref(), Some("=") | Some("+")) => {
                         return self.update(Message::ZoomIn);
                     }
-                    keyboard::KeyCode::Minus | keyboard::KeyCode::NumpadSubtract => {
+                    _ if matches!(char_lower.as_deref(), Some("-") | Some("_")) => {
                         return self.update(Message::ZoomOut);
                     }
-                    keyboard::KeyCode::Key0 | keyboard::KeyCode::Numpad0 => {
+                    _ if char_lower.as_deref() == Some("0") => {
                         return self.update(Message::ZoomActual);
                     }
-                    keyboard::KeyCode::PageDown | keyboard::KeyCode::J | keyboard::KeyCode::Down | keyboard::KeyCode::N | keyboard::KeyCode::Space
+                    Key::Named(Named::PageDown) | Key::Named(Named::ArrowDown) | Key::Named(Named::Space)
                         if !self.hud_open && !modifiers.shift() => return self.update(Message::NextPage),
-                    keyboard::KeyCode::Space if !self.hud_open => return self.update(Message::PrevPage),
-                    keyboard::KeyCode::PageUp | keyboard::KeyCode::K | keyboard::KeyCode::Up | keyboard::KeyCode::P
+                    _ if matches!(char_lower.as_deref(), Some("j") | Some("n"))
+                        && !self.hud_open && !modifiers.shift() => return self.update(Message::NextPage),
+                    Key::Named(Named::Space) if !self.hud_open => return self.update(Message::PrevPage),
+                    Key::Named(Named::PageUp) | Key::Named(Named::ArrowUp)
                         if !self.hud_open => return self.update(Message::PrevPage),
-                    keyboard::KeyCode::Home if !self.hud_open => return self.update(Message::FirstPage),
-                    keyboard::KeyCode::End if !self.hud_open => return self.update(Message::LastPage),
-                    keyboard::KeyCode::Colon => {
+                    _ if matches!(char_lower.as_deref(), Some("k") | Some("p"))
+                        && !self.hud_open => return self.update(Message::PrevPage),
+                    Key::Named(Named::Home) if !self.hud_open => return self.update(Message::FirstPage),
+                    Key::Named(Named::End) if !self.hud_open => return self.update(Message::LastPage),
+                    _ if char_lower.as_deref() == Some(":") => {
                         if !self.hud_open {
                             self.hud_open = true;
                             self.hud_input = ":".to_string();
                             self.update_hud_results();
-                            return text_input::focus(self.hud_input_id.clone());
+                            return iced::widget::operation::focus(self.hud_input_id.clone());
                         }
                     }
-                    keyboard::KeyCode::Slash => {
+                    _ if char_lower.as_deref() == Some("/") => {
                         if !self.hud_open {
                             self.hud_open = true;
                             self.hud_input = "/".to_string();
                             self.update_hud_results();
-                            return text_input::focus(self.hud_input_id.clone());
+                            return iced::widget::operation::focus(self.hud_input_id.clone());
                         }
                     }
                     _ => {}
@@ -3186,7 +3171,7 @@ impl RpdfApp {
                 }
             },
         }
-        Command::none()
+        Task::none()
     }
 
 
@@ -3195,34 +3180,34 @@ impl RpdfApp {
         let title_row = |title: &'static str| {
             row![
                 text(title).size(16.0),
-                Space::with_width(Length::Fill),
+                Space::new().width(Length::Fill),
                 button(
                     text("×")
                         .size(13.0)
-                        .horizontal_alignment(iced::alignment::Horizontal::Center)
-                        .vertical_alignment(iced::alignment::Vertical::Center),
+                        .align_x(iced::alignment::Horizontal::Center)
+                        .align_y(iced::alignment::Vertical::Center),
                 )
                 .width(Length::Fixed(24.0))
                 .height(Length::Fixed(24.0))
                 .padding(0)
-                .style(Self::style_tab_close_btn())
+                .style(Self::style_tab_close_btn)
                 .on_press(Message::CloseDialogs),
             ]
-            .align_items(Alignment::Center)
+            .align_y(Alignment::Center)
         };
-        let card = |content: Element<'static, Message>, width: f32| -> Element<'static, Message> {
+        fn card<'a>(content: Element<'a, Message>, width: f32) -> Element<'a, Message> {
             container(content)
                 .width(Length::Fixed(width))
                 .padding(20)
-                .style(theme::Container::Custom(Box::new(HudStyle)))
+                .style(hud_style)
                 .into()
-        };
+        }
         let kv_rows = |pairs: Vec<(&'static str, String)>| {
             let mut col = column![].spacing(6);
             for (k, v) in pairs.into_iter().filter(|(_, v)| !v.is_empty()) {
                 col = col.push(
                     row![
-                        text(k).size(13.0).width(Length::Fixed(130.0)).style(theme::Text::Color(self.muted_text_color())),
+                        text(k).size(13.0).width(Length::Fixed(130.0)).color(self.muted_text_color()),
                         text(v).size(13.0),
                     ]
                     .spacing(8),
@@ -3240,9 +3225,9 @@ impl RpdfApp {
                         .width(Length::Fill)
                         .padding([5, 8])
                         .style(if selected {
-                            Self::style_sidebar_btn_active()
+                            Self::style_sidebar_btn_active
                         } else {
-                            Self::style_sidebar_btn()
+                            Self::style_sidebar_btn
                         })
                         .on_press(Message::HudSelect(i)),
                 );
@@ -3270,7 +3255,7 @@ impl RpdfApp {
                 text(format!("Enter password to unlock \"{}\"", name)).size(13.0),
                 text_input("Enter password...", &self.password_input)
                     .id(self.password_input_id.clone())
-                    .password()
+                    .secure(true)
                     .on_input(Message::PasswordInputChanged)
                     .on_submit(Message::PasswordSubmit)
                     .padding(8)
@@ -3281,23 +3266,23 @@ impl RpdfApp {
                 content = content.push(
                     text(err.as_str())
                         .size(12.5)
-                        .style(theme::Text::Color(self.error_text_color())),
+                        .color(self.error_text_color()),
                 );
             }
             content = content.push(
                 row![
-                    Space::with_width(Length::Fill),
+                    Space::new().width(Length::Fill),
                     button(text("Cancel").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_secondary())
+                        .style(Self::style_secondary)
                         .on_press(Message::PasswordCancel),
                     button(text("Unlock").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_primary())
+                        .style(Self::style_primary)
                         .on_press(Message::PasswordSubmit),
                 ]
                 .spacing(8)
-                .align_items(Alignment::Center),
+                .align_y(Alignment::Center),
             );
             return Some(card(content.into(), 440.0));
         }
@@ -3312,18 +3297,18 @@ impl RpdfApp {
                     .padding(8)
                     .width(Length::Fill),
                 row![
-                    Space::with_width(Length::Fill),
+                    Space::new().width(Length::Fill),
                     button(text("Cancel").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_secondary())
+                        .style(Self::style_secondary)
                         .on_press(Message::NoteCancel),
                     button(text("Save Note").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_primary())
+                        .style(Self::style_primary)
                         .on_press(Message::NoteSubmit),
                 ]
                 .spacing(8)
-                .align_items(Alignment::Center),
+                .align_y(Alignment::Center),
             ]
             .spacing(12);
             return Some(card(content.into(), 440.0));
@@ -3342,22 +3327,22 @@ impl RpdfApp {
                 button(text("Default").size(12.0))
                     .padding([4, 10])
                     .style(if st.selected_printer.is_none() {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::PrintSelectPrinter(None)),
             ]
             .spacing(6)
-            .align_items(Alignment::Center);
+            .align_y(Alignment::Center);
             for (i, p) in st.printers.iter().take(3).enumerate() {
                 printer_row = printer_row.push(
                     button(text(p.as_str()).size(12.0))
                         .padding([4, 10])
                         .style(if st.selected_printer == Some(i) {
-                            Self::style_sidebar_btn_active()
+                            Self::style_sidebar_btn_active
                         } else {
-                            Self::style_secondary()
+                            Self::style_secondary
                         })
                         .on_press(Message::PrintSelectPrinter(Some(i))),
                 );
@@ -3368,45 +3353,45 @@ impl RpdfApp {
                 button(text("All").size(12.0))
                     .padding([4, 10])
                     .style(if st.range_mode == PrintRangeMode::All {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::PrintRangeModeChanged(PrintRangeMode::All)),
                 button(text("Current").size(12.0))
                     .padding([4, 10])
                     .style(if st.range_mode == PrintRangeMode::Current {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::PrintRangeModeChanged(PrintRangeMode::Current)),
                 button(text("Custom").size(12.0))
                     .padding([4, 10])
                     .style(if st.range_mode == PrintRangeMode::Custom {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::PrintRangeModeChanged(PrintRangeMode::Custom)),
             ]
             .spacing(6)
-            .align_items(Alignment::Center);
+            .align_y(Alignment::Center);
 
             let copies_row = row![
                 text("Copies:").size(13.0).width(Length::Fixed(90.0)),
                 button(text("-").size(13.0))
                     .padding([4, 10])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::PrintCopiesDelta(-1)),
                 text(format!("{}", st.copies)).size(13.0).width(Length::Fixed(28.0)),
                 button(text("+").size(13.0))
                     .padding([4, 10])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::PrintCopiesDelta(1)),
             ]
             .spacing(6)
-            .align_items(Alignment::Center);
+            .align_y(Alignment::Center);
 
             let mut content = column![
                 title_row("Print Document"),
@@ -3429,45 +3414,45 @@ impl RpdfApp {
                 content = content.push(
                     text(err.as_str())
                         .size(12.5)
-                        .style(theme::Text::Color(self.error_text_color())),
+                        .color(self.error_text_color()),
                 );
             }
             content = content.push(
                 row![
-                    Space::with_width(Length::Fill),
+                    Space::new().width(Length::Fill),
                     button(text("Cancel").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_secondary())
+                        .style(Self::style_secondary)
                         .on_press(Message::ClosePrintDialog),
                     button(text("Print").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_primary())
+                        .style(Self::style_primary)
                         .on_press(Message::PrintSubmit),
                 ]
                 .spacing(8)
-                .align_items(Alignment::Center),
+                .align_y(Alignment::Center),
             );
             return Some(card(content.into(), 460.0));
         }
 
         if self.show_preferences {
             let section_hdr = |label: &'static str| {
-                text(label).size(13.0).style(theme::Text::Color(self.accent_heading_color()))
+                text(label).size(13.0).color(self.accent_heading_color())
             };
             let is_light = self.settings.main_window.light_theme;
             let theme_row = row![
                 text("UI Theme:").size(13.0).width(Length::Fixed(110.0)),
                 button(text("Dark").size(12.5))
                     .padding([5, 14])
-                    .style(if !is_light { Self::style_sidebar_btn_active() } else { Self::style_secondary() })
+                    .style(if !is_light { Self::style_sidebar_btn_active } else { Self::style_secondary })
                     .on_press(Message::SetLightTheme(false)),
                 button(text("Light").size(12.5))
                     .padding([5, 14])
-                    .style(if is_light { Self::style_sidebar_btn_active() } else { Self::style_secondary() })
+                    .style(if is_light { Self::style_sidebar_btn_active } else { Self::style_secondary })
                     .on_press(Message::SetLightTheme(true)),
             ]
             .spacing(8)
-            .align_items(Alignment::Center);
+            .align_y(Alignment::Center);
 
             let cur_scale = self.settings.main_window.clamped_ui_scale();
             let cur_pct = (cur_scale * 100.0).round() as u32;
@@ -3475,22 +3460,22 @@ impl RpdfApp {
                 text("UI Scale:").size(13.0).width(Length::Fixed(110.0)),
                 button(text("-").size(13.0))
                     .padding([4, 10])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::UiScaleDown),
                 text(format!("{}%", cur_pct)).size(13.0).width(Length::Fixed(44.0)),
                 button(text("+").size(13.0))
                     .padding([4, 10])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::UiScaleUp),
             ]
             .spacing(6)
-            .align_items(Alignment::Center);
+            .align_y(Alignment::Center);
             for (label, val) in [("100%", 1.0), ("125%", 1.25), ("150%", 1.5), ("175%", 1.75), ("200%", 2.0)] {
                 let active = (cur_scale - val).abs() < 0.02;
                 scale_row = scale_row.push(
                     button(text(label).size(11.5))
                         .padding([4, 7])
-                        .style(if active { Self::style_sidebar_btn_active() } else { Self::style_secondary() })
+                        .style(if active { Self::style_sidebar_btn_active } else { Self::style_secondary })
                         .on_press(Message::SetUiScale(val)),
                 );
             }
@@ -3500,24 +3485,24 @@ impl RpdfApp {
                 section_hdr("Appearance"),
                 theme_row,
                 scale_row,
-                checkbox("Show file path in status bar", self.settings.main_window.show_file_path_in_status, |_| Message::ToggleStatusFilePath)
+                checkbox(self.settings.main_window.show_file_path_in_status).label("Show file path in status bar").on_toggle(|_| Message::ToggleStatusFilePath)
                     .size(16)
                     .text_size(13),
                 section_hdr("Reading Defaults"),
-                checkbox("Continuous scroll by default", self.settings.document_view.default_continuous, |_| Message::ToggleDefaultContinuous)
+                checkbox(self.settings.document_view.default_continuous).label("Continuous scroll by default").on_toggle(|_| Message::ToggleDefaultContinuous)
                     .size(16)
                     .text_size(13),
-                checkbox("Invert page lightness (dark pages)", self.settings.document_view.invert_lightness, |_| Message::ToggleInvertLightness)
+                checkbox(self.settings.document_view.invert_lightness).label("Invert page lightness (dark pages)").on_toggle(|_| Message::ToggleInvertLightness)
                     .size(16)
                     .text_size(13),
                 section_hdr("Session & History"),
-                checkbox("Restore open tabs on startup", self.settings.main_window.restore_tabs, |_| Message::ToggleRestoreTabs)
+                checkbox(self.settings.main_window.restore_tabs).label("Restore open tabs on startup").on_toggle(|_| Message::ToggleRestoreTabs)
                     .size(16)
                     .text_size(13),
-                checkbox("Remember per-file reading position", self.settings.main_window.restore_per_file_settings, |_| Message::ToggleRestorePerFile)
+                checkbox(self.settings.main_window.restore_per_file_settings).label("Remember per-file reading position").on_toggle(|_| Message::ToggleRestorePerFile)
                     .size(16)
                     .text_size(13),
-                checkbox("Track recently opened files", self.settings.main_window.track_recently_used, |_| Message::ToggleTrackRecent)
+                checkbox(self.settings.main_window.track_recently_used).label("Track recently opened files").on_toggle(|_| Message::ToggleTrackRecent)
                     .size(16)
                     .text_size(13),
             ]
@@ -3535,18 +3520,18 @@ impl RpdfApp {
                     .padding(8)
                     .width(Length::Fill),
                 row![
-                    Space::with_width(Length::Fill),
+                    Space::new().width(Length::Fill),
                     button(text("Cancel").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_secondary())
+                        .style(Self::style_secondary)
                         .on_press(Message::NoteCancel),
                     button(text("Save Note").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_primary())
+                        .style(Self::style_primary)
                         .on_press(Message::NoteSubmit),
                 ]
                 .spacing(8)
-                .align_items(Alignment::Center),
+                .align_y(Alignment::Center),
             ]
             .spacing(12);
             return Some(card(content.into(), 440.0));
@@ -3565,22 +3550,22 @@ impl RpdfApp {
                 button(text("Default").size(12.0))
                     .padding([4, 10])
                     .style(if st.selected_printer.is_none() {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::PrintSelectPrinter(None)),
             ]
             .spacing(6)
-            .align_items(Alignment::Center);
+            .align_y(Alignment::Center);
             for (i, p) in st.printers.iter().take(3).enumerate() {
                 printer_row = printer_row.push(
                     button(text(p.as_str()).size(12.0))
                         .padding([4, 10])
                         .style(if st.selected_printer == Some(i) {
-                            Self::style_sidebar_btn_active()
+                            Self::style_sidebar_btn_active
                         } else {
-                            Self::style_secondary()
+                            Self::style_secondary
                         })
                         .on_press(Message::PrintSelectPrinter(Some(i))),
                 );
@@ -3591,45 +3576,45 @@ impl RpdfApp {
                 button(text("All").size(12.0))
                     .padding([4, 10])
                     .style(if st.range_mode == PrintRangeMode::All {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::PrintRangeModeChanged(PrintRangeMode::All)),
                 button(text("Current").size(12.0))
                     .padding([4, 10])
                     .style(if st.range_mode == PrintRangeMode::Current {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::PrintRangeModeChanged(PrintRangeMode::Current)),
                 button(text("Custom").size(12.0))
                     .padding([4, 10])
                     .style(if st.range_mode == PrintRangeMode::Custom {
-                        Self::style_sidebar_btn_active()
+                        Self::style_sidebar_btn_active
                     } else {
-                        Self::style_secondary()
+                        Self::style_secondary
                     })
                     .on_press(Message::PrintRangeModeChanged(PrintRangeMode::Custom)),
             ]
             .spacing(6)
-            .align_items(Alignment::Center);
+            .align_y(Alignment::Center);
 
             let copies_row = row![
                 text("Copies:").size(13.0).width(Length::Fixed(90.0)),
                 button(text("-").size(13.0))
                     .padding([4, 10])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::PrintCopiesDelta(-1)),
                 text(format!("{}", st.copies)).size(13.0).width(Length::Fixed(28.0)),
                 button(text("+").size(13.0))
                     .padding([4, 10])
-                    .style(Self::style_secondary())
+                    .style(Self::style_secondary)
                     .on_press(Message::PrintCopiesDelta(1)),
             ]
             .spacing(6)
-            .align_items(Alignment::Center);
+            .align_y(Alignment::Center);
 
             let mut content = column![
                 title_row("Print Document"),
@@ -3652,23 +3637,23 @@ impl RpdfApp {
                 content = content.push(
                     text(err.as_str())
                         .size(12.5)
-                        .style(theme::Text::Color(self.error_text_color())),
+                        .color(self.error_text_color()),
                 );
             }
             content = content.push(
                 row![
-                    Space::with_width(Length::Fill),
+                    Space::new().width(Length::Fill),
                     button(text("Cancel").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_secondary())
+                        .style(Self::style_secondary)
                         .on_press(Message::ClosePrintDialog),
                     button(text("Print").size(13.0))
                         .padding([6, 14])
-                        .style(Self::style_primary())
+                        .style(Self::style_primary)
                         .on_press(Message::PrintSubmit),
                 ]
                 .spacing(8)
-                .align_items(Alignment::Center),
+                .align_y(Alignment::Center),
             );
             return Some(card(content.into(), 460.0));
         }
@@ -3902,7 +3887,7 @@ impl RpdfApp {
 
     fn tip<'a>(el: impl Into<Element<'a, Message>>, label: &'static str) -> Element<'a, Message> {
         tooltip(el, label, tooltip::Position::Bottom)
-            .style(theme::Container::Custom(Box::new(TooltipStyle)))
+            .style(tooltip_style)
             .into()
     }
 
@@ -3948,14 +3933,14 @@ impl RpdfApp {
 
     /// Single entry point for page changes: clamps, syncs the page box, scrolls the
     /// continuous view to the page, and persists the session.
-    fn go_to_page(&mut self, page: usize) -> Command<Message> {
+    fn go_to_page(&mut self, page: usize) -> Task<Message> {
         self.status_notice = None;
         let Some(tab) = self.active_tab_index.and_then(|i| self.tabs.get_mut(i)) else {
-            return Command::none();
+            return Task::none();
         };
         let count = tab.canvas.page_count();
         if count == 0 {
-            return Command::none();
+            return Task::none();
         }
         let page = page.min(count - 1);
         tab.current_page = page;
@@ -3966,9 +3951,9 @@ impl RpdfApp {
     }
 
     /// Scrolls the active tab's continuous view to its current page without mutating state or rewriting the DB.
-    fn scroll_to_active_page(&self) -> Command<Message> {
+    fn scroll_to_active_page(&self) -> Task<Message> {
         let Some(tab) = self.active_tab() else {
-            return Command::none();
+            return Task::none();
         };
         tab.canvas.scroll_to_page(tab.current_page).map(Message::CanvasAction)
     }

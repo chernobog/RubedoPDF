@@ -8,7 +8,7 @@ license = "MIT"
 
 [dependencies]
 # GUI Framework
-iced = { version = "0.10", features = ["canvas", "image", "tokio", "advanced"] }
+iced = { version = "0.14", features = ["canvas", "image", "tokio", "advanced"] }
 
 # PDF parsing and rendering
 pdfium-render = "0.8"

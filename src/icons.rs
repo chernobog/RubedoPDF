@@ -137,8 +137,8 @@ impl<Message> canvas::Program<Message> for ToolbarIcon {
                         b.arc(canvas::path::Arc {
                             center: p(0.50, 0.50),
                             radius: w * 0.34,
-                            start_angle: -std::f32::consts::FRAC_PI_2,
-                            end_angle: std::f32::consts::FRAC_PI_2,
+                            start_angle: iced::Radians(-std::f32::consts::FRAC_PI_2),
+                            end_angle: iced::Radians(std::f32::consts::FRAC_PI_2),
                         });
                         b.close();
                     }),
@@ -151,8 +151,8 @@ impl<Message> canvas::Program<Message> for ToolbarIcon {
                         b.arc(canvas::path::Arc {
                             center: p(0.52, 0.54),
                             radius: w * 0.30,
-                            start_angle: -std::f32::consts::FRAC_PI_2,
-                            end_angle: std::f32::consts::PI * 0.95,
+                            start_angle: iced::Radians(-std::f32::consts::FRAC_PI_2),
+                            end_angle: iced::Radians(std::f32::consts::PI * 0.95),
                         });
                     }),
                     stroke(),
@@ -172,8 +172,8 @@ impl<Message> canvas::Program<Message> for ToolbarIcon {
                         b.arc(canvas::path::Arc {
                             center: p(0.48, 0.54),
                             radius: w * 0.30,
-                            start_angle: -std::f32::consts::FRAC_PI_2,
-                            end_angle: -std::f32::consts::PI * 1.95,
+                            start_angle: iced::Radians(-std::f32::consts::FRAC_PI_2),
+                            end_angle: iced::Radians(-std::f32::consts::PI * 1.95),
                         });
                     }),
                     stroke(),

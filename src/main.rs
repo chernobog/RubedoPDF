@@ -15,7 +15,6 @@ mod ui;
 
 use clap::Parser;
 pub use cli::CliArgs;
-use iced::Application;
 use settings::AppSettings;
 use std::path::PathBuf;
 use ui::RpdfApp;
@@ -26,6 +25,7 @@ fn get_app_dir() -> PathBuf {
         .join("rubedopdf")
 }
 
+#[derive(Clone)]
 pub struct AppFlags {
     pub settings: AppSettings,
     pub cli_args: CliArgs,
@@ -56,9 +56,15 @@ fn main() -> iced::Result {
     };
 
     // Launch Iced GUI Application Window
-    let mut settings_gui = iced::Settings::with_flags(flags);
-    settings_gui.window.size = (1024, 768);
-    settings_gui.window.resizable = true;
-
-    RpdfApp::run(settings_gui)
+    iced::application(
+        move || RpdfApp::new(flags.clone()),
+        RpdfApp::update,
+        RpdfApp::view,
+    )
+    .title(RpdfApp::title)
+    .theme(RpdfApp::theme)
+    .scale_factor(RpdfApp::scale_factor)
+    .subscription(RpdfApp::subscription)
+    .window_size((1024.0, 768.0))
+    .run()
 }
