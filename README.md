@@ -57,7 +57,7 @@ Built with [`iced`](https://github.com/iced-rs/iced) (`0.14`), [`pdfium-render`]
 Pre-built packages are attached to [GitHub Releases](../../releases):
 
 - **Linux (Debian / Ubuntu / Pop!_OS)**: Install `rubedopdf_<version>_amd64.deb` (`sudo apt install ./rubedopdf_*.deb`), or extract `rubedopdf-<version>-linux-amd64.tar.gz` and run `./install.sh` (no `sudo` required). Both add `rubedopdf` to your application menu and register it under **Open With** for `.pdf` files.
-- **macOS**: Open `rubedopdf-<version>-macos-<arch>.dmg` and drag `RubedoPDF.app` into **Applications**.
+- **macOS**: Install via Homebrew (`brew tap chernobog/tap && brew install --cask rubedopdf`), or open `rubedopdf-<version>-macos-<arch>.dmg` and drag `RubedoPDF.app` into **Applications**.
 - **Windows**: Run `rubedopdf-<version>-windows-x86_64-setup.exe` (Start Menu + **Open With** `.pdf` registration), or extract `rubedopdf-<version>-windows-x86_64.zip` and double-click `rubedopdf.exe`.
 
 ## Requirements & Quick Start
