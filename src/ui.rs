@@ -262,6 +262,7 @@ pub struct RpdfApp {
     resize_deadline: Option<std::time::Instant>,
     selected_text_cache: Option<String>,
     context_menu_pos: Option<iced::Point>,
+    ipc_inbox: Option<Arc<crate::ipc::IpcInbox>>,
 }
 
 #[derive(Debug, Clone)]
@@ -377,6 +378,7 @@ pub enum Message {
     DeleteAnnotation(i64),
     CloseDialogs,
     CloseContextMenu,
+    PollIpc,
     // Menu Actions
     FileMenuSelected(FileOption),
     EditMenuSelected(EditOption),
@@ -851,6 +853,7 @@ impl RpdfApp {
             resize_deadline: None,
             selected_text_cache: None,
             context_menu_pos: None,
+            ipc_inbox: flags.ipc_inbox,
         };
 
         // Load CLI-specified target files if provided
@@ -1059,6 +1062,12 @@ impl RpdfApp {
             subs.push(
                 iced::time::every(std::time::Duration::from_millis(60))
                     .map(|_| Message::ResizeTick),
+            );
+        }
+        if self.ipc_inbox.is_some() {
+            subs.push(
+                iced::time::every(std::time::Duration::from_millis(250))
+                    .map(|_| Message::PollIpc),
             );
         }
         Subscription::batch(subs)
@@ -2416,6 +2425,28 @@ impl RpdfApp {
             }
             Message::CloseContextMenu => {
                 self.context_menu_pos = None;
+            }
+            Message::PollIpc => {
+                let Some(ref inbox) = self.ipc_inbox else {
+                    return Task::none();
+                };
+                let focus = inbox
+                    .focus_requested
+                    .swap(false, std::sync::atomic::Ordering::SeqCst);
+                let paths: Vec<PathBuf> = inbox
+                    .paths
+                    .lock()
+                    .map(|mut q| std::mem::take(&mut *q))
+                    .unwrap_or_default();
+                let mut tasks = Vec::new();
+                let had_paths = !paths.is_empty();
+                for path in paths {
+                    tasks.push(self.update(Message::FileDropped(path)));
+                }
+                if focus || had_paths {
+                    tasks.push(iced::window::oldest().and_then(iced::window::gain_focus));
+                }
+                return Task::batch(tasks);
             }
             Message::ToggleTextSelectMode => {
                 self.text_select_mode = !self.text_select_mode;

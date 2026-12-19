@@ -4,6 +4,7 @@ mod canvas;
 mod cli;
 mod db;
 mod icons;
+mod ipc;
 mod layout;
 mod menu_bar_widget;
 mod menu_overlay;
@@ -17,6 +18,7 @@ use clap::Parser;
 pub use cli::CliArgs;
 use settings::AppSettings;
 use std::path::PathBuf;
+use std::sync::Arc;
 use ui::RpdfApp;
 
 fn get_app_dir() -> PathBuf {
@@ -30,6 +32,7 @@ pub struct AppFlags {
     pub settings: AppSettings,
     pub cli_args: CliArgs,
     pub settings_path: PathBuf,
+    pub ipc_inbox: Option<Arc<ipc::IpcInbox>>,
 }
 
 fn main() -> iced::Result {
@@ -43,6 +46,31 @@ fn main() -> iced::Result {
     let args = CliArgs::parse();
     log::debug!("rubedopdf CLI initialized");
 
+    let ipc_inbox = if args.unique || args.instance.is_some() {
+        let instance = args.instance.as_deref().unwrap_or("default");
+        let abs_paths: Vec<PathBuf> = args
+            .parse_target_files()
+            .into_iter()
+            .map(|t| {
+                std::fs::canonicalize(&t.path).unwrap_or_else(|_| {
+                    if t.path.is_absolute() {
+                        t.path
+                    } else {
+                        std::env::current_dir()
+                            .unwrap_or_else(|_| PathBuf::from("."))
+                            .join(t.path)
+                    }
+                })
+            })
+            .collect();
+        if ipc::try_forward_to_existing(instance, &abs_paths) {
+            return Ok(());
+        }
+        ipc::start_server(instance)
+    } else {
+        None
+    };
+
     let app_dir = get_app_dir();
     let settings_path = app_dir.join("config.toml");
 
@@ -53,6 +81,7 @@ fn main() -> iced::Result {
         settings,
         cli_args: args,
         settings_path,
+        ipc_inbox,
     };
 
     // Launch Iced GUI Application Window
