@@ -218,6 +218,7 @@ pub struct RpdfApp {
     note_input: String,
     note_input_id: Id,
     resize_deadline: Option<std::time::Instant>,
+    selected_text_cache: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -237,6 +238,7 @@ pub enum Message {
     ToggleTextSelectMode,
     CopySelection,
     SelectAllPage,
+    ClearSelection,
     ToggleStatusFilePath,
     CopyActiveFilePath,
     ZoomIn,
@@ -800,6 +802,7 @@ impl RpdfApp {
             note_input: String::new(),
             note_input_id: Id::unique(),
             resize_deadline: None,
+            selected_text_cache: None,
         };
 
         // Load CLI-specified target files if provided
@@ -1789,6 +1792,66 @@ impl RpdfApp {
             if self.search_open {
                 main_col = main_col.push(search_bar);
             }
+            if active_tab.map_or(false, |t| t.canvas.has_selection()) {
+                let (preview_label, is_muted) = match self.selected_text_cache.as_deref() {
+                    Some(s) if !s.trim().is_empty() => {
+                        let collapsed: String =
+                            s.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let char_count = s.chars().count();
+                        let snippet: String = if collapsed.chars().count() > 70 {
+                            let mut t: String = collapsed.chars().take(69).collect();
+                            t.push('…');
+                            t
+                        } else {
+                            collapsed
+                        };
+                        (format!("\"{}\" ({} chars)", snippet, char_count), false)
+                    }
+                    _ => ("No selectable text in region".to_string(), true),
+                };
+                let preview_text = if is_muted {
+                    text(preview_label)
+                        .size(12.5)
+                        .color(self.muted_text_color())
+                } else {
+                    text(preview_label).size(12.5)
+                };
+                let selection_bar = container(
+                    row![
+                        preview_text,
+                        Space::new().width(Length::Fill),
+                        button(text("Copy").size(12.0))
+                            .padding([4, 10])
+                            .style(Self::style_primary)
+                            .on_press(Message::CopySelection),
+                        button(text("Highlight").size(12.0))
+                            .padding([4, 10])
+                            .style(Self::style_secondary)
+                            .on_press(Message::HighlightSelection),
+                        button(text("Note").size(12.0))
+                            .padding([4, 10])
+                            .style(Self::style_secondary)
+                            .on_press(Message::OpenNoteDialog),
+                        button(
+                            text("×")
+                                .size(14.0)
+                                .align_x(iced::alignment::Horizontal::Center)
+                                .align_y(iced::alignment::Vertical::Center),
+                        )
+                        .width(Length::Fixed(24.0))
+                        .height(Length::Fixed(24.0))
+                        .padding(0)
+                        .style(Self::style_tab_close_btn)
+                        .on_press(Message::ClearSelection),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding([6, 12])
+                .style(toolbar_style);
+                main_col = main_col.push(selection_bar);
+            }
         }
 
         if let Some(ref err) = self.error_msg {
@@ -2280,6 +2343,7 @@ impl RpdfApp {
                 if let Some(idx) = self.active_tab_index {
                     if let Some(tab) = self.tabs.get_mut(idx) {
                         tab.canvas.set_selection(sel);
+                        self.selected_text_cache = tab.canvas.selected_text();
                     }
                 }
             }
@@ -2311,6 +2375,15 @@ impl RpdfApp {
                 if let Some(idx) = self.active_tab_index {
                     if let Some(tab) = self.tabs.get_mut(idx) {
                         tab.canvas.select_all_on_page(tab.current_page);
+                        self.selected_text_cache = tab.canvas.selected_text();
+                    }
+                }
+            }
+            Message::ClearSelection => {
+                self.selected_text_cache = None;
+                if let Some(idx) = self.active_tab_index {
+                    if let Some(tab) = self.tabs.get_mut(idx) {
+                        tab.canvas.set_selection(None);
                     }
                 }
             }
@@ -3159,6 +3232,7 @@ impl RpdfApp {
                             if let Some(tab) = self.tabs.get_mut(idx) {
                                 if tab.canvas.has_selection() {
                                     tab.canvas.set_selection(None);
+                                    self.selected_text_cache = None;
                                 }
                             }
                         }
