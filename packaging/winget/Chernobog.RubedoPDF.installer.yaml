@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: Chernobog.RubedoPDF
+PackageVersion: 0.2.1
+InstallerLocale: en-US
+InstallerType: inno
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+FileExtensions:
+  - pdf
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/chernobog/RubedoPDF/releases/download/v0.2.1/rubedopdf-0.2.1-windows-x86_64-setup.exe
+    InstallerSha256: 8215705A827CC904AE31D17C3166275CB3C70AEBD6E4F5FCD26930A497F71D1E
+ManifestType: installer
+ManifestVersion: 1.6.0
