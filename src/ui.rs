@@ -1739,7 +1739,7 @@ impl Application for RpdfApp {
                     .style(theme::Container::Custom(Box::new(TooltipStyle)))
                     .into()
                 } else {
-                    text("RubedoPDF  v0.1.0").size(12.0).into()
+                    text("RubedoPDF  v0.1.1").size(12.0).into()
                 };
                 row![
                 left_widget,
@@ -1768,7 +1768,7 @@ impl Application for RpdfApp {
             ]
             }
             None => row![
-                text("RubedoPDF  v0.1.0")
+                text("RubedoPDF  v0.1.1")
                     .size(12.0)
             ],
         }
