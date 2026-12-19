@@ -183,3 +183,151 @@ impl<'a, Message: Clone + 'static> From<MenuBarWidget<'a, Message>>
         Element::new(widget)
     }
 }
+
+/// Hosts an optional right-click context menu overlay over any base element.
+pub struct ContextMenuHost<'a, Message> {
+    base: Element<'a, Message, Theme, iced::Renderer>,
+    open: Option<(Point, Vec<MenuEntry<Message>>)>,
+    on_close: Message,
+}
+
+impl<'a, Message: Clone + 'static> ContextMenuHost<'a, Message> {
+    pub fn new(
+        base: impl Into<Element<'a, Message, Theme, iced::Renderer>>,
+        open: Option<(Point, Vec<MenuEntry<Message>>)>,
+        on_close: Message,
+    ) -> Self {
+        Self {
+            base: base.into(),
+            open,
+            on_close,
+        }
+    }
+}
+
+impl<'a, Message: Clone + 'static> Widget<Message, Theme, iced::Renderer>
+    for ContextMenuHost<'a, Message>
+{
+    fn size(&self) -> Size<Length> {
+        self.base.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.base
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        state: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.base.as_widget().draw(
+            &state.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.base)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.base));
+    }
+
+    fn operate(
+        &mut self,
+        state: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.base
+            .as_widget_mut()
+            .operate(&mut state.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        state: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.base.as_widget_mut().update(
+            &mut state.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.base
+            .as_widget()
+            .mouse_interaction(&state.children[0], layout, cursor, viewport, renderer)
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        state: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, iced::Renderer>> {
+        if let Some((pos, ref entries)) = self.open {
+            return Some(overlay::Element::new(Box::new(MenuOverlay {
+                position: pos + translation,
+                entries: entries.clone(),
+                on_close: self.on_close.clone(),
+                header: Rectangle::default(),
+                other_headers: Vec::new(),
+                selected_index: None,
+            })));
+        }
+        self.base
+            .as_widget_mut()
+            .overlay(&mut state.children[0], layout, renderer, viewport, translation)
+    }
+}
+
+impl<'a, Message: Clone + 'static> From<ContextMenuHost<'a, Message>>
+    for Element<'a, Message, Theme, iced::Renderer>
+{
+    fn from(widget: ContextMenuHost<'a, Message>) -> Self {
+        Element::new(widget)
+    }
+}

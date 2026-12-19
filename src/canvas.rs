@@ -98,6 +98,8 @@ pub enum CanvasMessage {
     SelectionUpdated(Option<PageSelection>),
     /// Middle-click tap toggled Pan <-> Text Select mode.
     ToggleTextSelectMode,
+    /// Right-click tap (without drag) requested a context menu at `(x, y)`.
+    ContextMenuRequested(f32, f32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -894,6 +896,13 @@ impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PanArea<'a> {
                     state.last_cursor = None;
                     if !was_moved && *btn == mouse::Button::Middle {
                         shell.publish(CanvasMessage::ToggleTextSelectMode);
+                        shell.capture_event();
+                        return;
+                    }
+                    if !was_moved && *btn == mouse::Button::Right {
+                        if let Some(pos) = cursor.position() {
+                            shell.publish(CanvasMessage::ContextMenuRequested(pos.x, pos.y));
+                        }
                         shell.capture_event();
                         return;
                     }

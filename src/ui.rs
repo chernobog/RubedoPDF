@@ -219,6 +219,7 @@ pub struct RpdfApp {
     note_input_id: Id,
     resize_deadline: Option<std::time::Instant>,
     selected_text_cache: Option<String>,
+    context_menu_pos: Option<iced::Point>,
 }
 
 #[derive(Debug, Clone)]
@@ -331,6 +332,7 @@ pub enum Message {
     NoteCancel,
     DeleteAnnotation(i64),
     CloseDialogs,
+    CloseContextMenu,
     // Menu Actions
     FileMenuSelected(FileOption),
     EditMenuSelected(EditOption),
@@ -804,6 +806,7 @@ impl RpdfApp {
             note_input_id: Id::unique(),
             resize_deadline: None,
             selected_text_cache: None,
+            context_menu_pos: None,
         };
 
         // Load CLI-specified target files if provided
@@ -1864,6 +1867,13 @@ impl RpdfApp {
         }
 
         let base: Element<'_, Message> = main_col.into();
+        let base: Element<'_, Message> = crate::menu_bar_widget::ContextMenuHost::new(
+            base,
+            self.context_menu_pos
+                .map(|p| (p, self.context_menu_entries())),
+            Message::CloseContextMenu,
+        )
+        .into();
         match self.dialog_view() {
             Some(dialog) => crate::modal::Modal::new(base, dialog).on_blur(Message::CloseDialogs).into(),
             None => base,
@@ -2338,6 +2348,14 @@ impl RpdfApp {
             }
             Message::CanvasAction(CanvasMessage::ToggleTextSelectMode) => {
                 return self.update(Message::ToggleTextSelectMode);
+            }
+            Message::CanvasAction(CanvasMessage::ContextMenuRequested(x, y)) => {
+                self.active_menu = None;
+                self.menu_selected_index = None;
+                self.context_menu_pos = Some(iced::Point::new(x, y));
+            }
+            Message::CloseContextMenu => {
+                self.context_menu_pos = None;
             }
             Message::ToggleTextSelectMode => {
                 self.text_select_mode = !self.text_select_mode;
@@ -4012,6 +4030,35 @@ impl RpdfApp {
                 E::item("Keyboard Shortcuts", "", Message::HelpMenuSelected(HelpOption::Shortcuts)),
             ],
         }
+    }
+
+    fn context_menu_entries(&self) -> Vec<MenuEntry<Message>> {
+        use MenuEntry as E;
+        let mut v = Vec::new();
+        let Some(tab) = self.active_tab() else {
+            return vec![E::item("Open...", "Ctrl+O", Message::TriggerFilePicker)];
+        };
+        if tab.canvas.has_selection() {
+            v.push(E::item("Copy", "Ctrl+C", Message::CopySelection));
+            v.push(E::item("Highlight Selection", "Ctrl+H", Message::HighlightSelection));
+            v.push(E::item("Add Note...", "Ctrl+M", Message::OpenNoteDialog));
+            v.push(E::item("Clear Selection", "Esc", Message::ClearSelection));
+            v.push(E::Separator);
+        }
+        v.push(E::check("Text Select Mode", "Middle-click", self.text_select_mode, Message::ToggleTextSelectMode));
+        v.push(E::check("Fit Width", "Ctrl+3", tab.canvas.zoom_mode() == ZoomMode::FitWidth, Message::FitWidth));
+        v.push(E::check("Fit Page", "Ctrl+2", tab.canvas.zoom_mode() == ZoomMode::FitPage, Message::FitPage));
+        v.push(E::item("Actual Size", "Ctrl+1", Message::ZoomActual));
+        v.push(E::Separator);
+        v.push(E::item("Rotate Left", "Ctrl+Shift+Left", Message::RotateLeft));
+        v.push(E::item("Rotate Right", "Ctrl+Shift+Right", Message::RotateRight));
+        v.push(E::item("Add Bookmark", "", Message::AddBookmark));
+        v.push(E::Separator);
+        v.push(E::item("Find...", "Ctrl+F", Message::ToggleSearch));
+        v.push(E::item("Document Properties", "Ctrl+D", Message::ToggleProperties));
+        v.push(E::item("Print...", "Ctrl+P", Message::OpenPrintDialog));
+        v.push(E::item("Open Containing Folder", "", Message::OpenContainingFolder));
+        v
     }
 
     fn is_light(&self) -> bool {
