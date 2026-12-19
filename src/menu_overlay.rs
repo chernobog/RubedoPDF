@@ -112,6 +112,7 @@ pub struct MenuOverlay<Message> {
     pub other_headers: Vec<(Rectangle, Message)>,
     /// Optional keyboard-selected entry index.
     pub selected_index: Option<usize>,
+    pub on_right_click: Option<fn(Point) -> Message>,
 }
 
 impl<Message> MenuOverlay<Message> {
@@ -349,6 +350,16 @@ where
                 if self.header.contains(pos) {
                     shell.capture_event();
                 }
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
+                if let Some(pos) = cursor.position() {
+                    if let Some(on_rc) = self.on_right_click {
+                        shell.publish(on_rc(pos));
+                        shell.capture_event();
+                        return;
+                    }
+                }
+                shell.publish(self.on_close.clone());
             }
             Event::Keyboard(iced::keyboard::Event::KeyPressed {
                 key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),

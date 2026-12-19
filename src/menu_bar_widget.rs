@@ -172,6 +172,7 @@ impl<'a, Message: Clone + 'static> Widget<Message, Theme, iced::Renderer>
             header,
             other_headers,
             selected_index: self.selected_index,
+            on_right_click: None,
         })))
     }
 }
@@ -189,6 +190,7 @@ pub struct ContextMenuHost<'a, Message> {
     base: Element<'a, Message, Theme, iced::Renderer>,
     open: Option<(Point, Vec<MenuEntry<Message>>)>,
     on_close: Message,
+    on_reopen: fn(Point) -> Message,
 }
 
 impl<'a, Message: Clone + 'static> ContextMenuHost<'a, Message> {
@@ -196,11 +198,13 @@ impl<'a, Message: Clone + 'static> ContextMenuHost<'a, Message> {
         base: impl Into<Element<'a, Message, Theme, iced::Renderer>>,
         open: Option<(Point, Vec<MenuEntry<Message>>)>,
         on_close: Message,
+        on_reopen: fn(Point) -> Message,
     ) -> Self {
         Self {
             base: base.into(),
             open,
             on_close,
+            on_reopen,
         }
     }
 }
@@ -316,6 +320,7 @@ impl<'a, Message: Clone + 'static> Widget<Message, Theme, iced::Renderer>
                 header: Rectangle::default(),
                 other_headers: Vec::new(),
                 selected_index: None,
+                on_right_click: Some(self.on_reopen),
             })));
         }
         self.base

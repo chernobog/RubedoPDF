@@ -1872,6 +1872,7 @@ impl RpdfApp {
             self.context_menu_pos
                 .map(|p| (p, self.context_menu_entries())),
             Message::CloseContextMenu,
+            |p| Message::CanvasAction(CanvasMessage::ContextMenuRequested(p.x, p.y)),
         )
         .into();
         match self.dialog_view() {
