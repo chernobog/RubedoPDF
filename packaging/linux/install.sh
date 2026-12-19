@@ -19,6 +19,10 @@ ln -sf "${LIB_DIR}/rubedopdf" "${BIN_DIR}/rubedopdf"
 
 install -m 644 "${SCRIPT_DIR}/rubedopdf.desktop" "${APP_DIR}/rubedopdf.desktop"
 install -m 644 "${SCRIPT_DIR}/rubedopdf.svg" "${ICON_DIR}/rubedopdf.svg"
+if [[ -f "${SCRIPT_DIR}/rubedopdf-256.png" ]]; then
+    mkdir -p "${HOME}/.local/share/icons/hicolor/256x256/apps"
+    install -m 644 "${SCRIPT_DIR}/rubedopdf-256.png" "${HOME}/.local/share/icons/hicolor/256x256/apps/rubedopdf.png"
+fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "${APP_DIR}" || true

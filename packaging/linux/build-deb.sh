@@ -26,6 +26,9 @@ install -d -m 755 "${DEB_ROOT}/usr/lib/rubedopdf"
 install -d -m 755 "${DEB_ROOT}/usr/bin"
 install -d -m 755 "${DEB_ROOT}/usr/share/applications"
 install -d -m 755 "${DEB_ROOT}/usr/share/icons/hicolor/scalable/apps"
+install -d -m 755 "${DEB_ROOT}/usr/share/icons/hicolor/48x48/apps"
+install -d -m 755 "${DEB_ROOT}/usr/share/icons/hicolor/128x128/apps"
+install -d -m 755 "${DEB_ROOT}/usr/share/icons/hicolor/256x256/apps"
 install -d -m 755 "${DEB_ROOT}/usr/share/doc/rubedopdf"
 
 install -m 755 "${BIN_PATH}" "${DEB_ROOT}/usr/lib/rubedopdf/rubedopdf"
@@ -34,6 +37,9 @@ ln -s /usr/lib/rubedopdf/rubedopdf "${DEB_ROOT}/usr/bin/rubedopdf"
 
 install -m 644 packaging/linux/rubedopdf.desktop "${DEB_ROOT}/usr/share/applications/rubedopdf.desktop"
 install -m 644 packaging/assets/rubedopdf.svg "${DEB_ROOT}/usr/share/icons/hicolor/scalable/apps/rubedopdf.svg"
+install -m 644 packaging/assets/rubedopdf-48.png "${DEB_ROOT}/usr/share/icons/hicolor/48x48/apps/rubedopdf.png"
+install -m 644 packaging/assets/rubedopdf-128.png "${DEB_ROOT}/usr/share/icons/hicolor/128x128/apps/rubedopdf.png"
+install -m 644 packaging/assets/rubedopdf-256.png "${DEB_ROOT}/usr/share/icons/hicolor/256x256/apps/rubedopdf.png"
 install -m 644 LICENSE "${DEB_ROOT}/usr/share/doc/rubedopdf/LICENSE"
 install -m 644 THIRD_PARTY_LICENSES.md "${DEB_ROOT}/usr/share/doc/rubedopdf/THIRD_PARTY_LICENSES.md"
 
@@ -55,6 +61,9 @@ set -e
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database /usr/share/applications || true
 fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
+fi
 EOF
 chmod 755 "${DEB_ROOT}/DEBIAN/postinst"
 
@@ -63,6 +72,9 @@ cat > "${DEB_ROOT}/DEBIAN/postrm" <<'EOF'
 set -e
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
 fi
 EOF
 chmod 755 "${DEB_ROOT}/DEBIAN/postrm"
@@ -81,6 +93,7 @@ install -m 755 packaging/linux/install.sh "${PKG_DIR}/install.sh"
 install -m 755 packaging/linux/uninstall.sh "${PKG_DIR}/uninstall.sh"
 install -m 644 packaging/linux/rubedopdf.desktop "${PKG_DIR}/rubedopdf.desktop"
 install -m 644 packaging/assets/rubedopdf.svg "${PKG_DIR}/rubedopdf.svg"
+install -m 644 packaging/assets/rubedopdf-256.png "${PKG_DIR}/rubedopdf-256.png"
 install -m 644 LICENSE "${PKG_DIR}/LICENSE"
 install -m 644 THIRD_PARTY_LICENSES.md "${PKG_DIR}/THIRD_PARTY_LICENSES.md"
 

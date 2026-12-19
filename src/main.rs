@@ -84,6 +84,22 @@ fn main() -> iced::Result {
         ipc_inbox,
     };
 
+    let app_icon = iced::window::icon::from_file_data(
+        include_bytes!("../packaging/assets/rubedopdf-256.png"),
+        None,
+    )
+    .ok();
+
+    let mut window_settings = iced::window::Settings {
+        size: iced::Size::new(1024.0, 768.0),
+        icon: app_icon,
+        ..Default::default()
+    };
+    #[cfg(target_os = "linux")]
+    {
+        window_settings.platform_specific.application_id = "rubedopdf".to_string();
+    }
+
     // Launch Iced GUI Application Window
     iced::application(
         move || RpdfApp::new(flags.clone()),
@@ -94,6 +110,6 @@ fn main() -> iced::Result {
     .theme(RpdfApp::theme)
     .scale_factor(RpdfApp::scale_factor)
     .subscription(RpdfApp::subscription)
-    .window_size((1024.0, 768.0))
+    .window(window_settings)
     .run()
 }
