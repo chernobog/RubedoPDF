@@ -42,10 +42,12 @@ Copy the entire output from `-----BEGIN PGP PRIVATE KEY BLOCK-----` through `---
    rm -r "$TMP_GNUPG"
    ```
 
-### Step 3: Enable GitHub Pages
+### Step 3: Enable GitHub Pages & Custom Domain
 
 1. Open **Settings → Pages** in your GitHub repository.
 2. Under **Build and deployment → Source**, select **GitHub Actions**.
+3. Under **Custom domain**, enter `rubedo.akhensetukh.com` and click **Save** (Cloudflare DNS already has `rubedo` → `chernobog.github.io` with proxy off).
+4. Once the DNS check passes, check **Enforce HTTPS**.
 
 ### Step 4: Publish the APT repository
 
@@ -55,15 +57,15 @@ Future GitHub Releases (`release: published`) will automatically update the APT 
 2. Click **Run workflow**.
 3. Enter the release tag (e.g. `v0.2.2`) and click **Run workflow**.
 
-Once the workflow succeeds, the repository and public keyring will be live at `https://chernobog.github.io/RubedoPDF/`.
+Once the workflow succeeds, the repository and public keyring will be live at `https://rubedo.akhensetukh.com/`.
 
 ---
 
 ## User Installation (Debian / Ubuntu / Pop!_OS)
 
 ```bash
-curl -fsSL https://chernobog.github.io/RubedoPDF/rubedopdf-archive-keyring.gpg | sudo tee /usr/share/keyrings/rubedopdf.gpg > /dev/null
-echo "deb [arch=amd64 signed-by=/usr/share/keyrings/rubedopdf.gpg] https://chernobog.github.io/RubedoPDF stable main" | sudo tee /etc/apt/sources.list.d/rubedopdf.list
+curl -fsSL https://rubedo.akhensetukh.com/rubedopdf-archive-keyring.gpg | sudo tee /usr/share/keyrings/rubedopdf.gpg > /dev/null
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/rubedopdf.gpg] https://rubedo.akhensetukh.com stable main" | sudo tee /etc/apt/sources.list.d/rubedopdf.list
 sudo apt update
 sudo apt install rubedopdf
 ```

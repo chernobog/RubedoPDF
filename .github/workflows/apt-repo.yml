@@ -39,6 +39,7 @@ jobs:
         run: |
           DEB_PATH="$(ls /tmp/deb/*.deb | head -n 1)"
           bash packaging/apt/build-apt-repo.sh "$DEB_PATH" ./apt-site
+          echo "rubedo.akhensetukh.com" > ./apt-site/CNAME
 
       - uses: actions/upload-pages-artifact@v3
         with:
