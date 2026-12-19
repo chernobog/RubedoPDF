@@ -173,7 +173,7 @@ impl PdfDocumentBackend {
         let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let doc_guard = self.doc.lock().ok()?;
         let doc = doc_guard.as_ref()?;
-        let page = doc.pages().get(u16::try_from(page_index).ok()?).ok()?;
+        let page = doc.pages().get(i32::try_from(page_index).ok()?).ok()?;
         let link = page
             .links()
             .link_at_point(PdfPoints::new(pdf_x), PdfPoints::new(pdf_y))?;
@@ -217,7 +217,7 @@ impl PdfDocumentBackend {
         let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let doc_guard = self.doc.lock().ok()?;
         let doc = doc_guard.as_ref()?;
-        let page = doc.pages().get(u16::try_from(page_index).ok()?).ok()?;
+        let page = doc.pages().get(i32::try_from(page_index).ok()?).ok()?;
         let text = page.text().ok()?;
         let rect = PdfRect::new(
             PdfPoints::new(y0.min(y1)),
@@ -242,7 +242,7 @@ impl PdfDocumentBackend {
         let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let doc_guard = self.doc.lock().ok()?;
         let doc = doc_guard.as_ref()?;
-        let page = doc.pages().get(u16::try_from(page_index).ok()?).ok()?;
+        let page = doc.pages().get(i32::try_from(page_index).ok()?).ok()?;
         let text = page.text().ok()?;
         let chars = text.chars();
         let tol = PdfPoints::new(36.0);
@@ -304,7 +304,7 @@ impl PdfDocumentBackend {
         let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let doc_guard = self.doc.lock().ok()?;
         let doc = doc_guard.as_ref()?;
-        let page = doc.pages().get(u16::try_from(page_index).ok()?).ok()?;
+        let page = doc.pages().get(i32::try_from(page_index).ok()?).ok()?;
         let text = page.text().ok()?;
         let chars = text.chars();
         let tol = PdfPoints::new(18.0);
@@ -372,7 +372,7 @@ impl PdfDocumentBackend {
         let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let doc_guard = self.doc.lock().ok()?;
         let doc = doc_guard.as_ref()?;
-        let page = doc.pages().get(u16::try_from(page_index).ok()?).ok()?;
+        let page = doc.pages().get(i32::try_from(page_index).ok()?).ok()?;
         let text = page.text().ok()?;
         let rects: Vec<(f32, f32, f32, f32)> = text
             .segments()
@@ -419,7 +419,7 @@ impl PdfDocumentBackend {
 
     /// Retrieves dimensions of a specific page on-demand.
     pub fn page_info(&self, page_index: usize) -> Option<PdfPageInfo> {
-        let idx = u16::try_from(page_index).ok()?;
+        let idx = i32::try_from(page_index).ok()?;
         if page_index >= self.page_count {
             return None;
         }
@@ -446,7 +446,7 @@ impl PdfDocumentBackend {
 
     /// Rasterizes a page supporting both custom text highlights and dynamic page rotation.
     pub fn render_page_with_highlights_and_rotation(&self, page_index: usize, scale_factor: f32, search_query: Option<&str>, rotation: PdfPageRenderRotation) -> Option<(u32, u32, Vec<u8>)> {
-        let idx = u16::try_from(page_index).ok()?;
+        let idx = i32::try_from(page_index).ok()?;
         if page_index >= self.page_count {
             return None;
         }
@@ -563,7 +563,7 @@ impl PdfDocumentBackend {
 
     /// Extract text content of a page on-demand
     pub fn extract_text(&self, page_index: usize) -> Option<String> {
-        let idx = u16::try_from(page_index).ok()?;
+        let idx = i32::try_from(page_index).ok()?;
         if page_index >= self.page_count {
             return None;
         }
@@ -615,7 +615,7 @@ impl PdfDocumentBackend {
 
     /// Search for a string on a page and return bounding rectangles of all occurrences
     pub fn search_page(&self, page_index: usize, query: &str) -> Option<Vec<(f32, f32, f32, f32)>> {
-        let idx = u16::try_from(page_index).ok()?;
+        let idx = i32::try_from(page_index).ok()?;
         if page_index >= self.page_count || query.is_empty() {
             return Some(Vec::new());
         }
