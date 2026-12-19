@@ -3,6 +3,7 @@ use std::process::Command;
 
 /// Pinned non-V8 PDFium release from bblanchon/pdfium-binaries (no PDF JavaScript engine).
 const PDFIUM_TAG: &str = "chromium/8206";
+const PDFIUM_TAG_FILE: &str = ".pdfium-tag";
 
 fn sha256_file(path: &str, target_os: &str) -> Result<String, String> {
     let output = match target_os {
@@ -91,7 +92,11 @@ fn main() {
             }
         };
 
-    if !Path::new(target_lib).exists() {
+    let tag_matches = std::fs::read_to_string(PDFIUM_TAG_FILE)
+        .map(|s| s.trim() == PDFIUM_TAG)
+        .unwrap_or(false);
+
+    if !Path::new(target_lib).exists() || !tag_matches {
         println!("cargo:warning=Downloading PDFium {PDFIUM_TAG} ({archive})...");
         let download_url = format!(
             "https://github.com/bblanchon/pdfium-binaries/releases/download/{PDFIUM_TAG}/{archive}"
@@ -131,6 +136,7 @@ fn main() {
 
         std::fs::rename(archive_member, target_lib)
             .unwrap_or_else(|e| panic!("Failed to move {archive_member} to {target_lib}: {e}"));
+        let _ = std::fs::write(PDFIUM_TAG_FILE, PDFIUM_TAG);
         if let Some(parent) = Path::new(archive_member).parent() {
             if !parent.as_os_str().is_empty() {
                 let _ = std::fs::remove_dir_all(parent);
@@ -143,7 +149,7 @@ fn main() {
     if let Ok(out_dir) = std::env::var("OUT_DIR") {
         if let Some(profile_dir) = Path::new(&out_dir).ancestors().nth(3) {
             let dest = profile_dir.join(target_lib);
-            if !dest.exists() {
+            if !dest.exists() || !tag_matches {
                 let _ = std::fs::copy(target_lib, &dest);
             }
         }

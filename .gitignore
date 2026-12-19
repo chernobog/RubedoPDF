@@ -1,6 +1,7 @@
 /target/
 /dist/
 /libpdfium.so
+.pdfium-tag
 /libpdfium.dylib
 /pdfium.dll
 /pdfium-*.tgz
