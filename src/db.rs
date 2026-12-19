@@ -167,10 +167,10 @@ impl DatabaseManager {
             for (index, tab) in tabs.iter().enumerate() {
                 stmt.execute(params![
                     tab.file_path,
-                    index,
-                    tab.current_page,
+                    index as i64,
+                    tab.current_page as i64,
                     tab.continuous_mode as i32,
-                    tab.scale_mode,
+                    tab.scale_mode as i64,
                     tab.scale_factor,
                     tab.rotation,
                     tab.view_mode
@@ -188,9 +188,9 @@ impl DatabaseManager {
         let rows = stmt.query_map([], |row| {
             Ok(TabState {
                 file_path: row.get(0)?,
-                current_page: row.get(1)?,
+                current_page: row.get::<_, i64>(1)? as usize,
                 continuous_mode: row.get::<_, i32>(2)? != 0,
-                scale_mode: row.get(3)?,
+                scale_mode: row.get::<_, i64>(3)? as usize,
                 scale_factor: row.get(4)?,
                 rotation: row.get(5)?,
                 view_mode: row.get(6)?,
@@ -212,7 +212,7 @@ impl DatabaseManager {
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 bookmark.file_path,
-                bookmark.page,
+                bookmark.page as i64,
                 bookmark.label,
                 bookmark.comment,
                 bookmark.modified
@@ -224,7 +224,7 @@ impl DatabaseManager {
     pub fn delete_bookmark(&self, file_path: &str, page: usize) -> Result<()> {
         self.conn.execute(
             "DELETE FROM bookmarks WHERE file_path = ?1 AND page = ?2",
-            params![file_path, page],
+            params![file_path, page as i64],
         )?;
         Ok(())
     }
@@ -293,7 +293,7 @@ impl DatabaseManager {
         let rows = stmt.query_map(params![file_path], |row| {
             Ok(Bookmark {
                 file_path: file_path.to_string(),
-                page: row.get(0)?,
+                page: row.get::<_, i64>(0)? as usize,
                 label: row.get(1)?,
                 comment: row.get(2)?,
                 modified: row.get(3)?,
@@ -321,9 +321,9 @@ impl DatabaseManager {
             params![
                 settings.file_path,
                 now,
-                settings.current_page,
+                settings.current_page as i64,
                 settings.continuous_mode as i32,
-                settings.scale_mode,
+                settings.scale_mode as i64,
                 settings.scale_factor,
                 settings.rotation,
                 settings.view_mode
@@ -340,9 +340,9 @@ impl DatabaseManager {
         let mut rows = stmt.query_map(params![file_path], |row| {
             Ok(PerFileSettings {
                 file_path: file_path.to_string(),
-                current_page: row.get(0)?,
+                current_page: row.get::<_, i64>(0)? as usize,
                 continuous_mode: row.get::<_, i32>(1)? != 0,
-                scale_mode: row.get(2)?,
+                scale_mode: row.get::<_, i64>(2)? as usize,
                 scale_factor: row.get(3)?,
                 rotation: row.get(4)?,
                 view_mode: row.get(5)?,
