@@ -47,3 +47,4 @@ Thank you for your interest in contributing to `rubedopdf`!
 - **Package manager distribution**: Winget (`microsoft/winget-pkgs`), Homebrew Tap (`chernobog/homebrew-tap`), and APT repository publishing.
 - **Offline / system-PDFium build option**: `RUBEDOPDF_SYSTEM_PDFIUM=1` in `build.rs` for distro/offline builds.
 - **Direct PDF annotation export**: Write highlights and sticky notes back into PDF annotation objects in addition to Markdown export.
+- **Pure-Rust PDF backend (`hayro`)**: Track [`hayro`](https://github.com/LaurenzV/hayro) parity and prepare the `PdfEngine` trait abstraction; see [docs/hayro-migration-roadmap.md](docs/hayro-migration-roadmap.md).
