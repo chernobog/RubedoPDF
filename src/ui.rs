@@ -1307,7 +1307,7 @@ impl RpdfApp {
                         Self::style_secondary
                     })
                     .on_press(Message::ToggleTextSelectMode),
-                "Select text to copy (Shift+Drag anytime)",
+                "Toggle text select / pan (Middle-click on page, or Shift+Drag)",
             ),
             Self::tip(
                 button(toolbar_icon(IconKind::Find, self.search_open))
@@ -2260,9 +2260,16 @@ impl RpdfApp {
                     }
                 }
             }
+            Message::CanvasAction(CanvasMessage::ToggleTextSelectMode) => {
+                return self.update(Message::ToggleTextSelectMode);
+            }
             Message::ToggleTextSelectMode => {
                 self.text_select_mode = !self.text_select_mode;
-                self.status_notice = None;
+                self.status_notice = Some(if self.text_select_mode {
+                    "Text select mode — drag to select, middle-click for Pan".to_string()
+                } else {
+                    "Pan mode — drag to pan, middle-click for Text Select".to_string()
+                });
             }
             Message::CopySelection => {
                 if let Some(tab) = self.active_tab() {
@@ -3784,6 +3791,8 @@ impl RpdfApp {
                 ("Ctrl + Wheel", "Zoom in / out".to_string()),
                 ("Click & Drag", "Pan zoomed page (hand tool)".to_string()),
                 ("Shift+Drag / Ctrl+C", "Select text / copy to clipboard".to_string()),
+                ("Middle-click", "Toggle Pan / Text Select".to_string()),
+                ("Right / Middle-drag", "Pan document anytime".to_string()),
                 ("Ctrl+A", "Select all text on current page".to_string()),
                 ("Ctrl+H / Ctrl+M", "Highlight selection / add note".to_string()),
                 ("Ctrl+Shift+Left/Right", "Rotate left / right".to_string()),

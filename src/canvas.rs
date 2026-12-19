@@ -96,6 +96,8 @@ pub enum CanvasMessage {
     PageClicked { page: usize, u: f32, v: f32 },
     /// Drag-box text selection updated or cleared.
     SelectionUpdated(Option<PageSelection>),
+    /// Middle-click tap toggled Pan <-> Text Select mode.
+    ToggleTextSelectMode,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -676,6 +678,7 @@ struct PanState {
     press_pos: Option<Point>,
     cursor_pos: Option<Point>,
     last_cursor: Option<Point>,
+    pressed_button: Option<mouse::Button>,
 }
 
 struct PanArea<'a> {
@@ -779,29 +782,36 @@ impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PanArea<'a> {
                         }
                     }
                 }
-                mouse::Event::ButtonPressed(mouse::Button::Left | mouse::Button::Middle)
+                mouse::Event::ButtonPressed(btn @ (mouse::Button::Left | mouse::Button::Middle | mouse::Button::Right))
                     if cursor.is_over(layout.bounds())
                         && (!self.text_select_active
-                            || matches!(me, mouse::Event::ButtonPressed(mouse::Button::Middle))) =>
+                            || matches!(btn, mouse::Button::Middle | mouse::Button::Right)) =>
                 {
                     state.dragging = true;
                     state.moved = false;
+                    state.pressed_button = Some(*btn);
                     state.press_pos = state.cursor_pos;
                     state.last_cursor = state.cursor_pos;
-                    if matches!(me, mouse::Event::ButtonPressed(mouse::Button::Middle)) {
+                    if matches!(btn, mouse::Button::Middle | mouse::Button::Right) {
                         shell.capture_event();
                         return;
                     }
                 }
-                mouse::Event::ButtonReleased(mouse::Button::Left | mouse::Button::Middle)
-                    if state.dragging =>
+                mouse::Event::ButtonReleased(btn)
+                    if state.dragging && state.pressed_button == Some(*btn) =>
                 {
                     let was_moved = state.moved;
                     state.dragging = false;
                     state.moved = false;
+                    state.pressed_button = None;
                     state.press_pos = None;
                     state.last_cursor = None;
-                    if was_moved {
+                    if !was_moved && *btn == mouse::Button::Middle {
+                        shell.publish(CanvasMessage::ToggleTextSelectMode);
+                        shell.capture_event();
+                        return;
+                    }
+                    if was_moved || matches!(btn, mouse::Button::Middle | mouse::Button::Right) {
                         shell.capture_event();
                         return;
                     }
@@ -832,8 +842,12 @@ impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PanArea<'a> {
         let state = tree.state.downcast_ref::<PanState>();
         if state.dragging {
             mouse::Interaction::Grabbing
-        } else if !self.text_select_active && cursor.is_over(layout.bounds()) {
-            mouse::Interaction::Grab
+        } else if cursor.is_over(layout.bounds()) {
+            if self.text_select_active {
+                mouse::Interaction::Text
+            } else {
+                mouse::Interaction::Grab
+            }
         } else {
             self.content.as_widget().mouse_interaction(
                 &tree.children[0],
