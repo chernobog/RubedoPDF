@@ -2347,6 +2347,15 @@ impl RpdfApp {
                     }
                 }
             }
+            Message::CanvasAction(CanvasMessage::WordSelectAt { page, u, v }) => {
+                self.status_notice = None;
+                if let Some(idx) = self.active_tab_index {
+                    if let Some(tab) = self.tabs.get_mut(idx) {
+                        tab.canvas.select_word_at_uv(page, u, v);
+                        self.selected_text_cache = tab.canvas.selected_text();
+                    }
+                }
+            }
             Message::CanvasAction(CanvasMessage::ToggleTextSelectMode) => {
                 return self.update(Message::ToggleTextSelectMode);
             }

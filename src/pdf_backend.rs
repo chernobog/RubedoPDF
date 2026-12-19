@@ -293,6 +293,77 @@ impl PdfDocumentBackend {
         Some((extracted, rects))
     }
 
+    /// Selects the word (or single non-word character) at PDF-point `(x, y)` on `page_index`.
+    pub fn select_word_at_point(
+        &self,
+        page_index: usize,
+        x: f32,
+        y: f32,
+    ) -> Option<(String, Vec<(f32, f32, f32, f32)>)> {
+        let is_word_char = |c: char| c.is_alphanumeric() || matches!(c, '\'' | '’' | '-');
+        let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let doc_guard = self.doc.lock().ok()?;
+        let doc = doc_guard.as_ref()?;
+        let page = doc.pages().get(u16::try_from(page_index).ok()?).ok()?;
+        let text = page.text().ok()?;
+        let chars = text.chars();
+        let tol = PdfPoints::new(18.0);
+        let center = chars.get_char_near_point(PdfPoints::new(x), tol, PdfPoints::new(y), tol)?;
+        let idx = center.index();
+        let mut lo = idx;
+        let mut hi = idx;
+
+        if center.unicode_char().is_some_and(is_word_char) {
+            while lo > 0 {
+                if let Ok(prev) = chars.get(lo - 1) {
+                    if prev.unicode_char().is_some_and(is_word_char) {
+                        lo -= 1;
+                        continue;
+                    }
+                }
+                break;
+            }
+            let total = text.len() as usize;
+            while hi + 1 < total {
+                if let Ok(next) = chars.get(hi + 1) {
+                    if next.unicode_char().is_some_and(is_word_char) {
+                        hi += 1;
+                        continue;
+                    }
+                }
+                break;
+            }
+        }
+
+        let count = hi.saturating_sub(lo).saturating_add(1);
+        let segments = text.segments_subset(lo, count);
+        let rects: Vec<(f32, f32, f32, f32)> = segments
+            .iter()
+            .map(|seg| {
+                let r = seg.bounds();
+                (r.left().value, r.bottom().value, r.right().value, r.top().value)
+            })
+            .filter(|(l, b, r, t)| r > l && t > b)
+            .collect();
+        if rects.is_empty() {
+            return None;
+        }
+        let mut extracted = String::new();
+        for i in lo..=hi {
+            if let Ok(ch) = chars.get(i) {
+                if ch.is_hyphen().unwrap_or(false) {
+                    continue;
+                }
+                if let Some(c) = ch.unicode_char() {
+                    if c != '\0' && c != '\u{FFFE}' {
+                        extracted.push(c);
+                    }
+                }
+            }
+        }
+        Some((extracted, rects))
+    }
+
     /// Extracts all selectable text and per-line bounding rects on `page_index`.
     pub fn select_all_text_rects(
         &self,

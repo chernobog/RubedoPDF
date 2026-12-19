@@ -100,6 +100,8 @@ pub enum CanvasMessage {
     ToggleTextSelectMode,
     /// Right-click tap (without drag) requested a context menu at `(x, y)`.
     ContextMenuRequested(f32, f32),
+    /// Double-click in Text Select mode requested word selection at `(u, v)`.
+    WordSelectAt { page: usize, u: f32, v: f32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -443,6 +445,34 @@ impl DocumentCanvas {
 
     pub fn selected_text(&self) -> Option<String> {
         self.selection_text.clone()
+    }
+
+    pub fn select_word_at_uv(&mut self, page: usize, u: f32, v: f32) {
+        self.selection_rects.clear();
+        self.selection_text = None;
+        self.selection = None;
+        let (Some(&(pdf_w, pdf_h)), Some(backend)) =
+            (self.page_sizes.get(page), self.backend.as_ref())
+        else {
+            return;
+        };
+        let (x, y) = display_uv_to_pdf_point(u, v, pdf_w, pdf_h, self.rotation);
+        if let Some((text, pdf_rects)) = backend.select_word_at_point(page, x, y) {
+            self.selection_rects = pdf_rects
+                .into_iter()
+                .map(|(rx0, ry0, rx1, ry1)| {
+                    pdf_rect_to_display_uv(rx0, ry0, rx1, ry1, pdf_w, pdf_h, self.rotation)
+                })
+                .collect();
+            self.selection_text = (!text.trim().is_empty()).then_some(text);
+            if let Some((u0, v0, u1, v1)) = self.selection_rects.iter().copied().reduce(
+                |(au0, av0, au1, av1), (bu0, bv0, bu1, bv1)| {
+                    (au0.min(bu0), av0.min(bv0), au1.max(bu1), av1.max(bv1))
+                },
+            ) {
+                self.selection = Some(PageSelection { page, u0, v0, u1, v1 });
+            }
+        }
     }
 
     // ---- Geometry ---------------------------------------------------------------
@@ -982,6 +1012,7 @@ struct PageSelectState {
     start_uv: Option<(f32, f32)>,
     start_px: Option<Point>,
     dragged: bool,
+    last_click: Option<(std::time::Instant, Point)>,
 }
 
 struct PageClickArea<'a> {
@@ -1111,13 +1142,30 @@ impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PageClickArea<'a> {
                     state.start_px = None;
                     state.dragged = false;
                     if !was_dragged {
-                        shell.publish(CanvasMessage::SelectionUpdated(None));
                         if let Some(local) = cursor.position_in(b) {
-                            shell.publish(CanvasMessage::PageClicked {
-                                page: self.page,
-                                u: (local.x / b.width).clamp(0.0, 1.0),
-                                v: (local.y / b.height).clamp(0.0, 1.0),
+                            let now = std::time::Instant::now();
+                            let is_double = state.last_click.is_some_and(|(t, prev)| {
+                                now.duration_since(t) <= std::time::Duration::from_millis(400)
+                                    && (local.x - prev.x).hypot(local.y - prev.y) < 6.0
                             });
+                            if is_double {
+                                state.last_click = None;
+                                shell.publish(CanvasMessage::WordSelectAt {
+                                    page: self.page,
+                                    u: (local.x / b.width).clamp(0.0, 1.0),
+                                    v: (local.y / b.height).clamp(0.0, 1.0),
+                                });
+                            } else {
+                                state.last_click = Some((now, local));
+                                shell.publish(CanvasMessage::SelectionUpdated(None));
+                                shell.publish(CanvasMessage::PageClicked {
+                                    page: self.page,
+                                    u: (local.x / b.width).clamp(0.0, 1.0),
+                                    v: (local.y / b.height).clamp(0.0, 1.0),
+                                });
+                            }
+                        } else {
+                            shell.publish(CanvasMessage::SelectionUpdated(None));
                         }
                     }
                     shell.capture_event();
