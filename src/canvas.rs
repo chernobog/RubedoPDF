@@ -900,7 +900,7 @@ impl<'a> Widget<CanvasMessage, Theme, iced::Renderer> for PanArea<'a> {
                         return;
                     }
                     if !was_moved && *btn == mouse::Button::Right {
-                        if let Some(pos) = cursor.position() {
+                        if let Some(pos) = state.cursor_pos.or_else(|| cursor.position()) {
                             shell.publish(CanvasMessage::ContextMenuRequested(pos.x, pos.y));
                         }
                         shell.capture_event();

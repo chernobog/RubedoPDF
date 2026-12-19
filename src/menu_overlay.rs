@@ -167,9 +167,10 @@ where
         let height = PADDING * 2.0 + self.entries.iter().map(MenuEntry::height).sum::<f32>();
 
         // Keep the dropdown inside the window.
-        let x = self.position.x.min((bounds.width - width).max(0.0));
+        let x = self.position.x.min((bounds.width - width).max(0.0)).max(0.0);
+        let y = self.position.y.min((bounds.height - height).max(0.0)).max(0.0);
         let mut node = layout::Node::new(Size::new(width, height));
-        node.move_to_mut(Point::new(x, self.position.y));
+        node.move_to_mut(Point::new(x, y));
         node
     }
 

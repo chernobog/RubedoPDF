@@ -268,12 +268,24 @@ impl PdfDocumentBackend {
         }
 
         let mut extracted = String::new();
+        let mut skip_following_break = false;
         for idx in lo..=hi {
             if let Ok(ch) = chars.get(idx) {
+                if ch.is_hyphen().unwrap_or(false) {
+                    skip_following_break = true;
+                    continue;
+                }
                 if let Some(c) = ch.unicode_char() {
-                    if c != '\0' && c != '\u{FFFE}' {
-                        extracted.push(c);
+                    if c == '\0' || c == '\u{FFFE}' {
+                        continue;
                     }
+                    if skip_following_break {
+                        if matches!(c, '\r' | '\n' | ' ') {
+                            continue;
+                        }
+                        skip_following_break = false;
+                    }
+                    extracted.push(c);
                 }
             }
         }
