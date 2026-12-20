@@ -16,7 +16,7 @@ Built with [`iced`](https://github.com/iced-rs/iced) (`0.14`), [`pdfium-render`]
 
 ## Features
 
-- **SumatraPDF-style View Modes**: Single Page (`Ctrl+6`), Facing (`Ctrl+7`), and Book View (`Ctrl+8`), each with an independent Continuous scroll toggle (`C`).
+- **View Modes**: Single Page (`Ctrl+6`), Facing (`Ctrl+7`), and Book View (`Ctrl+8`), each with an independent Continuous scroll toggle (`C`).
 - **Sticky Auto-Fit & Smooth Live Resize**: `Fit Width` (`Ctrl+3`, default for new documents) and `Fit Page` (`Ctrl+2`) automatically rescale when resizing the window or toggling sidebars, using GPU-scaled live preview with debounced crisp re-rasterization.
 - **Dark-First UI, Light & High-Contrast Themes & Reading Tints**: Dark UI by default with optional **Light** and **High Contrast** themes, **Invert Lightness (`Ctrl+I`)** for dark-mode pages, and **Sepia Warm-Paper Tint** (`#F4ECD8` paper / `#2A221A` ink) — configurable in **Preferences (`Ctrl+,`)**.
 - **Crisp Vector UI Scaling**: Scale the entire interface (`80%`–`250%`) via `Ctrl+Alt+=` / `-` / `0`, Preferences, or the Command Palette, persisted in `config.toml`.
