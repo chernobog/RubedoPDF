@@ -1,8 +1,18 @@
+<p align="center">
+  <img src="packaging/assets/rubedopdf-128.png" alt="RubedoPDF Icon" width="96" />
+</p>
+
 # RubedoPDF (`rubedopdf`)
 
 A fast, lightweight, keyboard-friendly PDF reader written in pure Rust, inspired by **SumatraPDF** and **qpdfview**.
 
 Built with [`iced`](https://github.com/iced-rs/iced) (`0.14`), [`pdfium-render`](https://github.com/ajrcarey/pdfium-render), and SQLite (`rusqlite`).
+
+| Dark UI & Document Outline | Invert Lightness (Dark Pages) |
+|---|---|
+| ![Dark UI & Document Outline](docs/screenshots/outline.png) | ![Invert Lightness](docs/screenshots/dark-pages.png) |
+| **Sepia Mode & Text Highlighting** | **Distraction-Free Reader View** |
+| ![Sepia Mode & Highlighting](docs/screenshots/sepia-highlight.png) | ![Reader View](docs/screenshots/reader.png) |
 
 ## Features
 
