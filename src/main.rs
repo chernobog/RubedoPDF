@@ -97,8 +97,7 @@ fn main() -> iced::Result {
     };
     #[cfg(target_os = "linux")]
     {
-        window_settings.platform_specific.application_id =
-            std::env::var("FLATPAK_ID").unwrap_or_else(|_| "rubedopdf".to_string());
+        window_settings.platform_specific.application_id = "rubedopdf".to_string();
     }
 
     // Launch Iced GUI Application Window
