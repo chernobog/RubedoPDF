@@ -8,10 +8,11 @@ This directory contains the Flathub-ready Flatpak manifest, desktop entry, and A
 
 1. **Add a screenshot to `io.github.chernobog.RubedoPDF.metainfo.xml`**:
    Flathub review requires at least one `<screenshots>` block with a public HTTPS image URL (e.g. a raw GitHub URL of a screenshot).
-2. **Generate `cargo-sources.json`** (required for Flathub's offline Cargo build):
+2. **Generate `cargo-sources.json`** (already generated for `v0.2.4`; to regenerate after `Cargo.lock` changes):
    ```bash
-   pipx run --spec git+https://github.com/flatpak/flatpak-builder-tools.git#subdirectory=cargo \
-     flatpak-cargo-generator Cargo.lock -o packaging/flatpak/cargo-sources.json
+   curl -fsSL https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py -o /tmp/flatpak-cargo-generator.py
+   uv run --with aiohttp --with tomlkit /tmp/flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json
+   rm /tmp/flatpak-cargo-generator.py
    ```
 3. **Build & test locally**:
    ```bash
