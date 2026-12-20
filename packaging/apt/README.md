@@ -51,11 +51,11 @@ Copy the entire output from `-----BEGIN PGP PRIVATE KEY BLOCK-----` through `---
 
 ### Step 4: Publish the APT repository
 
-Every `v*` tag release now automatically publishes the APT repository via `.github/workflows/release.yml`. To manually re-publish an existing release (for example `v0.2.3`):
+Every `v*` tag release now automatically publishes the APT repository via `.github/workflows/release.yml`. To manually re-publish an existing release (for example `v0.2.4`):
 
 1. Open **Actions → Publish APT Repository** in GitHub.
 2. Click **Run workflow**.
-3. Enter the release tag (e.g. `v0.2.3`) and click **Run workflow**.
+3. Enter the release tag (e.g. `v0.2.4`) and click **Run workflow**.
 
 Once the workflow succeeds, the repository and public keyring will be live at `https://rubedo.akhensetukh.com/`.
 

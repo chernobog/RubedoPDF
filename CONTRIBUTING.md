@@ -44,6 +44,6 @@ Thank you for your interest in contributing to `rubedopdf`!
 ## Good Next Contributions
 
 - **Screen-reader & assistive technology support**: Wire `iced 0.14` / AccessKit accessibility nodes to expose extracted PDF page text to AT-SPI2 / VoiceOver / NVDA.
-- **Package manager distribution**: `microsoft/winget-pkgs` PR submission (`packaging/winget/`), official `Homebrew/homebrew-cask` (once ≥ 75 stars; `chernobog/homebrew-tap` is live), and official Debian/Ubuntu archive packaging (signed APT repo at `https://rubedo.akhensetukh.com` is live and auto-published via `release.yml`).
+- **Package manager distribution**: Official `Homebrew/homebrew-cask` (once ≥ 75 stars; `chernobog/homebrew-tap` is live and auto-updated) and official Debian/Ubuntu archive packaging (signed APT repo at `https://rubedo.akhensetukh.com` and `microsoft/winget-pkgs` PRs are automated via `.github/workflows/release.yml`).
 - **Direct PDF annotation export**: Write highlights and sticky notes back into PDF annotation objects in addition to Markdown export.
 - **Pure-Rust PDF backend (`hayro`)**: Track [`hayro`](https://github.com/LaurenzV/hayro) parity and prepare the `PdfEngine` trait abstraction; see [docs/hayro-migration-roadmap.md](docs/hayro-migration-roadmap.md).

@@ -15,9 +15,9 @@ Every `v*` tag release automatically opens a PR to `microsoft/winget-pkgs` via `
 
 ## Publishing & Manual Re-runs
 
-- To submit `v0.2.3` right away: open **Actions → Publish Winget Package → Run workflow**, enter `v0.2.3`, and run it.
+- To submit `v0.2.4` right away: open **Actions → Publish Winget Package → Run workflow**, enter `v0.2.4`, and run it.
 - Every future `v*` tag release runs automatically via `.github/workflows/release.yml`.
 - To regenerate the local manifests in `packaging/winget/` for a release:
   ```bash
-  bash packaging/winget/generate-manifests.sh 0.2.3
+  bash packaging/winget/generate-manifests.sh 0.2.4
   ```
