@@ -1,9 +1,14 @@
 #![allow(dead_code)]
 
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 use misaki_rs::{Language, G2P};
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 use ndarray::Array;
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 use ort::environment::Environment;
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 use ort::session::Session;
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 use ort::value::TensorRef;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -338,6 +343,12 @@ pub enum KokoroStatus {
 }
 
 pub fn kokoro_status(voice: &str) -> KokoroStatus {
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        let _ = voice;
+        return KokoroStatus::Ready;
+    }
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
     if !model_path().is_file() {
         KokoroStatus::MissingModel
     } else if !voice_path(voice).is_file() {
@@ -370,19 +381,28 @@ fn download_file(url: &str, dest: &Path) -> Result<(), String> {
 }
 
 pub fn download_kokoro_assets(voice: &str) -> Result<String, String> {
-    let model = model_path();
-    if !model.is_file() {
-        let url = format!("{HF_BASE_URL}/onnx/{MODEL_FILENAME}");
-        download_file(&url, &model)?;
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        let _ = voice;
+        return Ok("Using built-in macOS speech on Intel Mac".to_string());
     }
-    let vpath = voice_path(voice);
-    if !vpath.is_file() {
-        let url = format!("{HF_BASE_URL}/voices/{voice}.bin");
-        download_file(&url, &vpath)?;
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+    {
+        let model = model_path();
+        if !model.is_file() {
+            let url = format!("{HF_BASE_URL}/onnx/{MODEL_FILENAME}");
+            download_file(&url, &model)?;
+        }
+        let vpath = voice_path(voice);
+        if !vpath.is_file() {
+            let url = format!("{HF_BASE_URL}/voices/{voice}.bin");
+            download_file(&url, &vpath)?;
+        }
+        Ok(format!("Kokoro-82M voice '{voice}' is ready"))
     }
-    Ok(format!("Kokoro-82M voice '{voice}' is ready"))
 }
 
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 struct KokoroEngine {
     _env: Environment,
     session: Session,
@@ -390,6 +410,7 @@ struct KokoroEngine {
     g2p_gb: G2P,
 }
 
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
 impl KokoroEngine {
     fn new(model: &Path) -> Result<Self, String> {
         let env = ort::init()
@@ -491,6 +512,7 @@ pub struct SpeechController {
     generation: AtomicU64,
     speaking: AtomicBool,
     active_child: Mutex<Option<Child>>,
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
     cached_engine: Mutex<Option<(PathBuf, KokoroEngine)>>,
 }
 
@@ -506,6 +528,7 @@ impl SpeechController {
             generation: AtomicU64::new(0),
             speaking: AtomicBool::new(false),
             active_child: Mutex::new(None),
+            #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
             cached_engine: Mutex::new(None),
         }
     }
@@ -525,6 +548,67 @@ impl SpeechController {
         }
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    pub fn speak(self: &std::sync::Arc<Self>, text: String, _voice: String, speed: f32) -> Result<(), String> {
+        let sentences = split_into_sentences(&text);
+        if sentences.is_empty() {
+            return Err("No readable text found".to_string());
+        }
+        self.stop();
+        let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.speaking.store(true, Ordering::SeqCst);
+        let controller = std::sync::Arc::clone(self);
+        let rate = ((180.0 * speed.clamp(0.5, 2.0)).round() as u32).to_string();
+        std::thread::spawn(move || {
+            for sentence in sentences {
+                if controller.generation.load(Ordering::SeqCst) != gen {
+                    break;
+                }
+                if let Ok(child) = Command::new("say")
+                    .args(["-r", &rate, &sentence])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
+                    if let Ok(mut guard) = controller.active_child.lock() {
+                        *guard = Some(child);
+                    }
+                    loop {
+                        if controller.generation.load(Ordering::SeqCst) != gen {
+                            if let Ok(mut guard) = controller.active_child.lock() {
+                                if let Some(mut c) = guard.take() {
+                                    let _ = c.kill();
+                                    let _ = c.wait();
+                                }
+                            }
+                            break;
+                        }
+                        let done = {
+                            let mut guard = controller.active_child.lock().ok();
+                            match guard.as_deref_mut().and_then(|o| o.as_mut()) {
+                                Some(c) => matches!(c.try_wait(), Ok(Some(_)) | Err(_)),
+                                None => true,
+                            }
+                        };
+                        if done {
+                            if let Ok(mut guard) = controller.active_child.lock() {
+                                *guard = None;
+                            }
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                }
+            }
+            if controller.generation.load(Ordering::SeqCst) == gen {
+                controller.speaking.store(false, Ordering::SeqCst);
+            }
+        });
+        Ok(())
+    }
+
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
     pub fn speak(self: &std::sync::Arc<Self>, text: String, voice: String, speed: f32) -> Result<(), String> {
         match kokoro_status(&voice) {
             KokoroStatus::MissingModel => {
@@ -611,6 +695,81 @@ impl SpeechController {
         Ok(())
     }
 
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    pub fn speak_document(
+        self: &std::sync::Arc<Self>,
+        backend: std::sync::Arc<crate::pdf_backend::PdfDocumentBackend>,
+        start_page: usize,
+        _voice: String,
+        speed: f32,
+    ) -> Result<(), String> {
+        self.stop();
+        let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.speaking.store(true, Ordering::SeqCst);
+        let controller = std::sync::Arc::clone(self);
+        let rate = ((180.0 * speed.clamp(0.5, 2.0)).round() as u32).to_string();
+        std::thread::spawn(move || {
+            'pages: for page_idx in start_page..backend.page_count() {
+                if controller.generation.load(Ordering::SeqCst) != gen {
+                    break 'pages;
+                }
+                let Some(raw) = backend.extract_text(page_idx) else {
+                    continue;
+                };
+                if raw.trim().is_empty() {
+                    continue;
+                }
+                let clean = crate::pdf_backend::reflow_copied_text(&raw);
+                for sentence in split_into_sentences(&clean) {
+                    if controller.generation.load(Ordering::SeqCst) != gen {
+                        break 'pages;
+                    }
+                    if let Ok(child) = Command::new("say")
+                        .args(["-r", &rate, &sentence])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn()
+                    {
+                        if let Ok(mut guard) = controller.active_child.lock() {
+                            *guard = Some(child);
+                        }
+                        loop {
+                            if controller.generation.load(Ordering::SeqCst) != gen {
+                                if let Ok(mut guard) = controller.active_child.lock() {
+                                    if let Some(mut c) = guard.take() {
+                                        let _ = c.kill();
+                                        let _ = c.wait();
+                                    }
+                                }
+                                break 'pages;
+                            }
+                            let done = {
+                                let mut guard = controller.active_child.lock().ok();
+                                match guard.as_deref_mut().and_then(|o| o.as_mut()) {
+                                    Some(c) => matches!(c.try_wait(), Ok(Some(_)) | Err(_)),
+                                    None => true,
+                                }
+                            };
+                            if done {
+                                if let Ok(mut guard) = controller.active_child.lock() {
+                                    *guard = None;
+                                }
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(25));
+                        }
+                    }
+                }
+            }
+            if controller.generation.load(Ordering::SeqCst) == gen {
+                controller.speaking.store(false, Ordering::SeqCst);
+            }
+        });
+        Ok(())
+    }
+
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
     pub fn speak_document(
         self: &std::sync::Arc<Self>,
         backend: std::sync::Arc<crate::pdf_backend::PdfDocumentBackend>,
