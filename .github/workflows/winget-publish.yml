@@ -72,6 +72,11 @@ jobs:
           git commit -m "New version: Chernobog.RubedoPDF version ${VER}"
           git push -f origin "$BRANCH"
 
+          OLD_PRS="$(gh pr list --repo microsoft/winget-pkgs --author chernobog --state open --search 'Chernobog.RubedoPDF in:title' --json number --jq '.[].number' || true)"
+          for pr in $OLD_PRS; do
+            gh pr close "$pr" --repo microsoft/winget-pkgs --comment "Superseded by RubedoPDF v${VER} — closing to keep a single active submission." || true
+          done
+
           gh pr create \
             --repo microsoft/winget-pkgs \
             --base master \
