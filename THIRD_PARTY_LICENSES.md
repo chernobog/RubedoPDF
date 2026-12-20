@@ -76,3 +76,12 @@ SOFTWARE.
 ## 3. Rust Crate Dependencies
 
 `rubedopdf` uses open-source Rust crates declared in `Cargo.toml` and pinned in `Cargo.lock` (including `iced`, `pdfium-render`, `rusqlite`, `clap`, `serde`, `toml`, `rfd`, `image`, `dirs`, `once_cell`, `log`, and `env_logger`), each governed by its respective MIT / Apache-2.0 / BSD license.
+
+
+---
+
+## Kokoro-82M, `misaki-rs`, and `ort` (ONNX Runtime)
+
+- **Kokoro-82M** (neural TTS weights, downloaded on demand): Apache-2.0
+- **`misaki-rs`** (English G2P): Apache-2.0
+- **`ort` / ONNX Runtime** (embedded inference engine): MIT

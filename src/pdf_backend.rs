@@ -168,6 +168,95 @@ impl PdfDocumentBackend {
         self.page_count
     }
 
+    /// Writes RubedoPDF highlights and sticky notes into standard PDF `Highlight` and `Text`
+    /// annotation objects on a fresh copy of `source_path`, saving atomically to `dest_path`.
+    pub fn export_annotated_pdf(
+        source_path: &Path,
+        annotations: &[crate::db::Annotation],
+        dest_path: &Path,
+    ) -> Result<usize, String> {
+        let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut doc = PDFIUM
+            .0
+            .load_pdf_from_file(source_path, None)
+            .map_err(|e| format!("Failed to open source PDF: {e}"))?;
+
+        let page_total = doc.pages().len() as usize;
+        let mut written = 0usize;
+
+        for ann in annotations {
+            if ann.page >= page_total {
+                continue;
+            }
+            let Ok(mut page) = doc.pages_mut().get(ann.page as i32) else {
+                continue;
+            };
+            let page_w = page.width().value;
+            let page_h = page.height().value;
+            let (bottom, left, top, right) =
+                uv_rect_to_pdf_bounds(ann.u0, ann.v0, ann.u1, ann.v1, page_w, page_h);
+            let rect = PdfRect::new(
+                PdfPoints::new(bottom),
+                PdfPoints::new(left),
+                PdfPoints::new(top),
+                PdfPoints::new(right),
+            );
+
+            let mut hl = page
+                .annotations_mut()
+                .create_highlight_annotation()
+                .map_err(|e| format!("Failed to create highlight annotation: {e}"))?;
+            hl.set_bounds(rect)
+                .map_err(|e| format!("Failed to set highlight bounds: {e}"))?;
+            hl.attachment_points_mut()
+                .create_attachment_point_at_end(PdfQuadPoints::from_rect(&rect))
+                .map_err(|e| format!("Failed to set highlight quad points: {e}"))?;
+            hl.set_stroke_color(PdfColor::new(255, 224, 64, 255))
+                .map_err(|e| format!("Failed to set highlight color: {e}"))?;
+            let note_trimmed = ann.note.trim();
+            if !note_trimmed.is_empty() {
+                hl.set_contents(note_trimmed)
+                    .map_err(|e| format!("Failed to set highlight note: {e}"))?;
+            }
+            drop(hl);
+
+            if !note_trimmed.is_empty() {
+                let icon_size = 20.0f32;
+                let note_left = (right - icon_size * 0.5).clamp(0.0, (page_w - icon_size).max(0.0));
+                let note_top = top.clamp(icon_size.min(page_h), page_h);
+                let note_rect = PdfRect::new(
+                    PdfPoints::new((note_top - icon_size).max(0.0)),
+                    PdfPoints::new(note_left),
+                    PdfPoints::new(note_top),
+                    PdfPoints::new((note_left + icon_size).min(page_w)),
+                );
+                let mut sticky = page
+                    .annotations_mut()
+                    .create_text_annotation(note_trimmed)
+                    .map_err(|e| format!("Failed to create sticky note annotation: {e}"))?;
+                sticky
+                    .set_bounds(note_rect)
+                    .map_err(|e| format!("Failed to set sticky note bounds: {e}"))?;
+                sticky
+                    .set_stroke_color(PdfColor::new(255, 200, 40, 255))
+                    .map_err(|e| format!("Failed to set sticky note color: {e}"))?;
+            }
+
+            written += 1;
+        }
+
+        let tmp_path = dest_path.with_extension("pdf.part");
+        if let Err(e) = doc.save_to_file(&tmp_path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("Failed to save annotated PDF: {e}"));
+        }
+        std::fs::rename(&tmp_path, dest_path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp_path);
+            format!("Failed to finalize {}: {e}", dest_path.display())
+        })?;
+        Ok(written)
+    }
+
     /// Looks up a clickable link at `(pdf_x, pdf_y)` (in PDF points) on `page_index`.
     pub fn link_at_point(&self, page_index: usize, pdf_x: f32, pdf_y: f32) -> Option<PageLinkTarget> {
         let _ffi = PDFIUM_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -741,8 +830,41 @@ pub fn invert_lightness_rgba(rgba: &mut [u8]) {
     }
 }
 
+/// Converts top-left normalized UV rect `(u0, v0, u1, v1)` into PDFium bottom-left
+/// `(bottom, left, top, right)` coordinates in PDF points.
+pub fn uv_rect_to_pdf_bounds(
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    page_w: f32,
+    page_h: f32,
+) -> (f32, f32, f32, f32) {
+    let u_min = u0.min(u1).clamp(0.0, 1.0);
+    let u_max = u0.max(u1).clamp(0.0, 1.0);
+    let v_min = v0.min(v1).clamp(0.0, 1.0);
+    let v_max = v0.max(v1).clamp(0.0, 1.0);
+    let left = u_min * page_w;
+    let right = u_max * page_w;
+    let top = (1.0 - v_min) * page_h;
+    let bottom = (1.0 - v_max) * page_h;
+    (bottom, left, top, right)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn uv_rect_to_pdf_bounds_flips_y_and_clamps() {
+        let (bottom, left, top, right) =
+            super::uv_rect_to_pdf_bounds(0.25, 0.1, 0.75, 0.3, 600.0, 800.0);
+        assert!((left - 150.0).abs() < 1e-3);
+        assert!((right - 450.0).abs() < 1e-3);
+        assert!((top - 720.0).abs() < 1e-3);
+        assert!((bottom - 560.0).abs() < 1e-3);
+
+        let (b2, l2, t2, r2) = super::uv_rect_to_pdf_bounds(-0.5, 1.5, 0.5, 0.5, 100.0, 200.0);
+        assert_eq!((b2, l2, t2, r2), (0.0, 0.0, 100.0, 50.0));
+    }
     use super::*;
 
     #[test]

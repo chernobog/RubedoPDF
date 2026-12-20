@@ -18,13 +18,14 @@ Built with [`iced`](https://github.com/iced-rs/iced) (`0.14`), [`pdfium-render`]
 
 - **SumatraPDF-style View Modes**: Single Page (`Ctrl+6`), Facing (`Ctrl+7`), and Book View (`Ctrl+8`), each with an independent Continuous scroll toggle (`C`).
 - **Sticky Auto-Fit & Smooth Live Resize**: `Fit Width` (`Ctrl+3`, default for new documents) and `Fit Page` (`Ctrl+2`) automatically rescale when resizing the window or toggling sidebars, using GPU-scaled live preview with debounced crisp re-rasterization.
-- **Dark-First UI, Light Theme & Reading Tints**: Dark UI by default with an optional Light UI theme, **Invert Lightness (`Ctrl+I`)** for dark-mode pages, and **Sepia Warm-Paper Tint** (`#F4ECD8` paper / `#2A221A` ink) — configurable in **Preferences (`Ctrl+,`)**.
+- **Dark-First UI, Light & High-Contrast Themes & Reading Tints**: Dark UI by default with optional **Light** and **High Contrast** themes, **Invert Lightness (`Ctrl+I`)** for dark-mode pages, and **Sepia Warm-Paper Tint** (`#F4ECD8` paper / `#2A221A` ink) — configurable in **Preferences (`Ctrl+,`)**.
 - **Crisp Vector UI Scaling**: Scale the entire interface (`80%`–`250%`) via `Ctrl+Alt+=` / `-` / `0`, Preferences, or the Command Palette, persisted in `config.toml`.
 - **Multi-Tab, Session Persistence & Single-Instance IPC**: Open multiple PDFs in tabs, middle-click a tab to close, reopen closed tabs (`Ctrl+Shift+T`), restore open tabs and per-file reading positions, remember the last opened directory, and forward new files to an existing window with `--unique` or `--instance <name>`.
 - **Opaque Floating Menu Bar & Right-Click Context Menu**: Classic `File / Edit / View / Tabs / Bookmarks / Help` menus (`F10` keyboard navigation) plus a context-aware right-click menu on the PDF viewport.
 - **Back / Forward Navigation History**: Jump to outline chapters, bookmarks, or internal links and press `Alt+Left` / `Alt+Right` to navigate back and forward.
 - **True Character-Stream Text Selection & Smart Copy**: Middle-click on the page to toggle **Pan ↔ Text Select** (or hold `Shift+Drag` anytime, double-click to select a word, `Ctrl+A` for the page). Right-drag and middle-drag pan anytime. Copied text (`Ctrl+C`) automatically unwraps column line breaks and de-hyphenates split words (toggleable in Preferences).
-- **Highlights, Sticky Notes & Markdown Export**: Highlight selected text (`Ctrl+H`) or attach sticky notes (`Ctrl+M`), persisted non-destructively in SQLite, and export bookmarks & annotations via **File → Export Annotations (Markdown)...**.
+- **Highlights, Sticky Notes, Markdown & Direct PDF Export**: Highlight selected text (`Ctrl+H`) or attach sticky notes (`Ctrl+M`), persisted non-destructively in SQLite, and export via **File → Export Annotations (Markdown)...** or **File → Export Annotated PDF...** (writes standard PDF `Highlight` and `Text` annotation objects).
+- **Offline Neural Read Aloud & Accessibility**: Embedded **Kokoro-82M + ONNX Runtime** continuous multi-page Read Aloud (`Ctrl+Shift+R`, `Esc` to stop) with US/UK voices, speed control, screen-reader announcements, and **Copy Page Text (`Ctrl+Shift+C`)**.
 - **Printing, Presentation Mode & More**: Native printing (`Ctrl+P`), Presentation Mode (`F5`), password-protected PDF support, clickable internal/external links, drag-and-drop opening, and manual/auto-reload (`R`).
 
 ## Keyboard & Mouse Shortcuts
@@ -49,6 +50,8 @@ Built with [`iced`](https://github.com/iced-rs/iced) (`0.14`), [`pdfium-render`]
 | `Middle-click` (on page) | Toggle Pan ↔ Text Select mode |
 | `Shift+Drag` / `Double-click` / `Ctrl+A` | Select text / select word / select page |
 | `Ctrl+C` / `Ctrl+H` / `Ctrl+M` | Copy (with reflow) / Highlight / Add Note |
+| `Ctrl+Shift+C` | Copy full page text |
+| `Ctrl+Shift+R` | Read aloud continuously (`Esc` to stop) |
 | `Right-click` (on page) | Open context menu |
 | `Ctrl+Alt+=` / `-` / `0` | UI Scale Larger / Smaller / Reset (`100%`) |
 | `Ctrl+6` / `Ctrl+7` / `Ctrl+8` | Single Page / Facing / Book View |
@@ -106,11 +109,8 @@ cargo run -- path/to/document.pdf#5
 cargo build --release
 ```
 
-## Contributing
-
-Contributions and forks are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for architecture notes, development guidelines, and good next issues.
-
 ## Licensing & Attribution
 
 - `rubedopdf` is licensed under the [MIT License](LICENSE).
-- `libpdfium.so` is redistributed under the PDFium (BSD 3-Clause) and `bblanchon/pdfium-binaries` (MIT) licenses. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for full notices.
+- `libpdfium.so` is redistributed under the PDFium (BSD 3-Clause) and `bblanchon/pdfium-binaries` (MIT) licenses.
+- Embedded neural TTS uses **Kokoro-82M** (Apache-2.0), **`misaki-rs`** (Apache-2.0), and **`ort` / ONNX Runtime** (MIT). See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for full notices.

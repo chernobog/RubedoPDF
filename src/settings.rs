@@ -47,6 +47,8 @@ pub struct MainWindowSettings {
     pub restore_per_file_settings: bool,
     #[serde(default)]
     pub light_theme: bool,
+    #[serde(default)]
+    pub high_contrast: bool,
     #[serde(default = "default_ui_scale")]
     pub ui_scale: f64,
     #[serde(default = "default_true")]
@@ -66,11 +68,51 @@ impl MainWindowSettings {
     }
 }
 
+fn default_tts_voice() -> String {
+    "af_heart".to_string()
+}
+
+fn default_tts_speed() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct AccessibilitySettings {
+    #[serde(default)]
+    pub screen_reader_announcements: bool,
+    #[serde(default = "default_tts_voice")]
+    pub tts_voice: String,
+    #[serde(default = "default_tts_speed")]
+    pub tts_speed: f32,
+}
+
+impl Default for AccessibilitySettings {
+    fn default() -> Self {
+        Self {
+            screen_reader_announcements: false,
+            tts_voice: default_tts_voice(),
+            tts_speed: default_tts_speed(),
+        }
+    }
+}
+
+impl AccessibilitySettings {
+    pub fn clamped_tts_speed(&self) -> f32 {
+        if self.tts_speed.is_finite() {
+            self.tts_speed.clamp(0.5, 2.0)
+        } else {
+            1.0
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AppSettings {
     pub page_item: PageItemSettings,
     pub document_view: DocumentViewSettings,
     pub main_window: MainWindowSettings,
+    #[serde(default)]
+    pub accessibility: AccessibilitySettings,
 }
 
 impl Default for AppSettings {
@@ -99,10 +141,12 @@ impl Default for AppSettings {
                 restore_bookmarks: true,
                 restore_per_file_settings: true,
                 light_theme: false,
+                high_contrast: false,
                 ui_scale: 1.0,
                 show_file_path_in_status: true,
                 last_open_dir: None,
             },
+            accessibility: AccessibilitySettings::default(),
         }
     }
 }
@@ -185,15 +229,26 @@ mod tests {
         let mut settings: AppSettings = toml::from_str(legacy).unwrap();
         assert!(!settings.document_view.invert_lightness);
         assert!(!settings.main_window.light_theme);
+        assert!(!settings.main_window.high_contrast);
+        assert!(!settings.accessibility.screen_reader_announcements);
+        assert_eq!(settings.accessibility.tts_voice, "af_heart");
         assert_eq!(settings.main_window.ui_scale, 1.0);
         assert!(settings.main_window.show_file_path_in_status);
 
         settings.main_window.light_theme = true;
+        settings.main_window.high_contrast = true;
+        settings.accessibility.screen_reader_announcements = true;
+        settings.accessibility.tts_voice = "bf_emma".to_string();
+        settings.accessibility.tts_speed = 1.25;
         settings.main_window.ui_scale = 1.5;
         settings.main_window.show_file_path_in_status = false;
         let encoded = toml::to_string_pretty(&settings).unwrap();
         let decoded: AppSettings = toml::from_str(&encoded).unwrap();
         assert!(decoded.main_window.light_theme);
+        assert!(decoded.main_window.high_contrast);
+        assert!(decoded.accessibility.screen_reader_announcements);
+        assert_eq!(decoded.accessibility.tts_voice, "bf_emma");
+        assert_eq!(decoded.accessibility.tts_speed, 1.25);
         assert_eq!(decoded.main_window.ui_scale, 1.5);
         assert!(!decoded.main_window.show_file_path_in_status);
     }

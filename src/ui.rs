@@ -263,6 +263,8 @@ pub struct RpdfApp {
     selected_text_cache: Option<String>,
     context_menu_pos: Option<iced::Point>,
     ipc_inbox: Option<Arc<crate::ipc::IpcInbox>>,
+    speech: Arc<crate::a11y::SpeechController>,
+    kokoro_downloading: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -356,6 +358,16 @@ pub enum Message {
     ToggleProperties,
     TogglePreferences,
     SetLightTheme(bool),
+    SetHighContrast(bool),
+    ToggleScreenReaderAnnouncements,
+    SetTtsVoice(String),
+    SetTtsSpeed(f32),
+    DownloadKokoroVoice,
+    KokoroDownloadFinished(Result<String, String>),
+    ReadPageAloud,
+    ReadSelectionAloud,
+    StopReading,
+    CopyPageText,
     ToggleDefaultContinuous,
     ToggleRestoreTabs,
     ToggleRestorePerFile,
@@ -382,6 +394,8 @@ pub enum Message {
     PollIpc,
     ExportAnnotations,
     ExportAnnotationsDone(Result<PathBuf, String>),
+    ExportAnnotatedPdf,
+    ExportAnnotatedPdfDone(Result<(PathBuf, usize), String>),
     // Menu Actions
     FileMenuSelected(FileOption),
     EditMenuSelected(EditOption),
@@ -857,6 +871,8 @@ impl RpdfApp {
             selected_text_cache: None,
             context_menu_pos: None,
             ipc_inbox: flags.ipc_inbox,
+            speech: Arc::new(crate::a11y::SpeechController::new()),
+            kokoro_downloading: false,
         };
 
         // Load CLI-specified target files if provided
@@ -995,7 +1011,19 @@ impl RpdfApp {
     }
 
     pub fn theme(&self) -> Theme {
-        if self.settings.main_window.light_theme {
+        if self.settings.main_window.high_contrast {
+            Theme::custom(
+                "High Contrast".to_string(),
+                iced::theme::Palette {
+                    background: Color::BLACK,
+                    text: Color::WHITE,
+                    primary: Color::from_rgb(1.0, 0.83, 0.0),
+                    success: Color::from_rgb(0.0, 1.0, 0.5),
+                    warning: Color::from_rgb(1.0, 0.65, 0.0),
+                    danger: Color::from_rgb(1.0, 0.25, 0.25),
+                },
+            )
+        } else if self.settings.main_window.light_theme {
             Theme::Light
         } else {
             Theme::Dark
@@ -1807,6 +1835,10 @@ impl RpdfApp {
                             .padding([2, 8])
                             .style(Self::style_primary)
                             .on_press(Message::CopySelection),
+                        button(text("Read Aloud").size(11.5))
+                            .padding([2, 8])
+                            .style(Self::style_secondary)
+                            .on_press(Message::ReadSelectionAloud),
                         button(text("Highlight").size(11.5))
                             .padding([2, 8])
                             .style(Self::style_secondary)
@@ -2533,6 +2565,68 @@ impl RpdfApp {
                     self.error_msg = Some(format!("Export failed: {}", e));
                 }
                 Err(_) => {}
+            }
+            Message::ExportAnnotatedPdf => {
+                let Some(tab) = self.active_tab() else {
+                    return Task::none();
+                };
+                if tab.annotations.is_empty() {
+                    self.status_notice = Some("No highlights or notes to export".to_string());
+                    return Task::none();
+                }
+                let source_path = tab.path.clone();
+                let annotations = tab.annotations.clone();
+                let stem = tab
+                    .path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                let suggested = format!("{}-annotated.pdf", stem);
+                let start_dir = tab
+                    .path
+                    .parent()
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_dir());
+                return Task::perform(
+                    async move {
+                        let mut dialog = rfd::AsyncFileDialog::new()
+                            .set_title("Export Annotated PDF")
+                            .set_file_name(&suggested)
+                            .add_filter("PDF Document", &["pdf"]);
+                        if let Some(dir) = start_dir {
+                            dialog = dialog.set_directory(dir);
+                        }
+                        let Some(handle) = dialog.save_file().await else {
+                            return Err(String::new());
+                        };
+                        let dest_path = handle.path().to_owned();
+                        std::thread::spawn(move || {
+                            crate::pdf_backend::PdfDocumentBackend::export_annotated_pdf(
+                                &source_path,
+                                &annotations,
+                                &dest_path,
+                            )
+                            .map(|count| (dest_path, count))
+                        })
+                        .join()
+                        .unwrap_or_else(|_| Err("PDF export thread panicked".to_string()))
+                    },
+                    Message::ExportAnnotatedPdfDone,
+                );
+            }
+            Message::ExportAnnotatedPdfDone(res) => match res {
+                Ok((p, count)) => {
+                    self.status_notice = Some(format!(
+                        "Exported {} annotation(s) to {}",
+                        count,
+                        p.file_name().unwrap_or_default().to_string_lossy()
+                    ));
+                }
+                Err(e) if !e.is_empty() => {
+                    self.error_msg = Some(format!("PDF export failed: {}", e));
+                }
+                Err(_) => {}
             },
             Message::ToggleTextSelectMode => {
                 self.text_select_mode = !self.text_select_mode;
@@ -2623,6 +2717,14 @@ impl RpdfApp {
                         "Toggle Dark Mode" => return self.update(Message::ToggleLightTheme),
                         "Presentation Mode" => return self.update(Message::TogglePresentation),
                         "Copy Selection" => return self.update(Message::CopySelection),
+                        "Copy Page Text" => return self.update(Message::CopyPageText),
+                        "Read Page Aloud" => return self.update(Message::ReadPageAloud),
+                        "Stop Reading" => return self.update(Message::StopReading),
+                        "Export Annotated PDF" => return self.update(Message::ExportAnnotatedPdf),
+                        "Toggle High Contrast Theme" => {
+                            let next = !self.settings.main_window.high_contrast;
+                            return self.update(Message::SetHighContrast(next));
+                        }
                         "Select Page Text" => return self.update(Message::SelectAllPage),
                         "Toggle Text Select Mode" => return self.update(Message::ToggleTextSelectMode),
                         "Toggle Status Bar File Path" => return self.update(Message::ToggleStatusFilePath),
@@ -3212,7 +3314,105 @@ impl RpdfApp {
             }
             Message::SetLightTheme(light) => {
                 self.settings.main_window.light_theme = light;
+                self.settings.main_window.high_contrast = false;
                 let _ = self.settings.save(&self.settings_path);
+            }
+            Message::SetHighContrast(hc) => {
+                self.settings.main_window.high_contrast = hc;
+                let _ = self.settings.save(&self.settings_path);
+                self.status_notice = Some(if hc {
+                    "High Contrast theme enabled".to_string()
+                } else {
+                    "High Contrast theme disabled".to_string()
+                });
+            }
+            Message::ToggleScreenReaderAnnouncements => {
+                self.settings.accessibility.screen_reader_announcements =
+                    !self.settings.accessibility.screen_reader_announcements;
+                let _ = self.settings.save(&self.settings_path);
+            }
+            Message::SetTtsVoice(voice) => {
+                self.settings.accessibility.tts_voice = voice;
+                let _ = self.settings.save(&self.settings_path);
+            }
+            Message::SetTtsSpeed(speed) => {
+                self.settings.accessibility.tts_speed = speed.clamp(0.5, 2.0);
+                let _ = self.settings.save(&self.settings_path);
+            }
+            Message::DownloadKokoroVoice => {
+                if !self.kokoro_downloading {
+                    self.kokoro_downloading = true;
+                    let voice = self.settings.accessibility.tts_voice.clone();
+                    self.status_notice = Some(format!("Downloading Kokoro-82M voice '{voice}'..."));
+                    return Task::perform(
+                        async move {
+                            std::thread::spawn(move || crate::a11y::download_kokoro_assets(&voice))
+                                .join()
+                                .unwrap_or_else(|_| Err("Download thread panicked".to_string()))
+                        },
+                        Message::KokoroDownloadFinished,
+                    );
+                }
+            }
+            Message::KokoroDownloadFinished(res) => {
+                self.kokoro_downloading = false;
+                match res {
+                    Ok(msg) => self.status_notice = Some(msg),
+                    Err(err) => self.status_notice = Some(err),
+                }
+            }
+            Message::ReadPageAloud => {
+                if let Some(t) = self.active_tab() {
+                    let backend = t.backend.clone();
+                    let start_page = t.current_page;
+                    let voice = self.settings.accessibility.tts_voice.clone();
+                    let speed = self.settings.accessibility.clamped_tts_speed();
+                    match self.speech.speak_document(backend, start_page, voice, speed) {
+                        Ok(()) => {
+                            self.status_notice = Some(format!(
+                                "Reading aloud from page {} (Esc to stop)",
+                                start_page + 1
+                            ));
+                        }
+                        Err(e) => self.status_notice = Some(e),
+                    }
+                } else {
+                    self.status_notice = Some("No document open".to_string());
+                }
+            }
+            Message::ReadSelectionAloud => {
+                if let Some(txt) = self.selected_text_cache.clone().filter(|s| !s.trim().is_empty()) {
+                    let voice = self.settings.accessibility.tts_voice.clone();
+                    let speed = self.settings.accessibility.clamped_tts_speed();
+                    match self.speech.speak(txt, voice, speed) {
+                        Ok(()) => self.status_notice = Some("Reading selection aloud (Esc to stop)".to_string()),
+                        Err(e) => self.status_notice = Some(e),
+                    }
+                } else {
+                    self.status_notice = Some("No text selected".to_string());
+                }
+            }
+            Message::StopReading => {
+                self.speech.stop();
+                self.status_notice = Some("Stopped reading".to_string());
+            }
+            Message::CopyPageText => {
+                let text_opt = self
+                    .active_tab()
+                    .and_then(|t| t.backend.extract_text(t.current_page));
+                if let Some(raw) = text_opt {
+                    let out = if self.settings.document_view.unwrap_copied_text {
+                        crate::pdf_backend::reflow_copied_text(&raw)
+                    } else {
+                        raw
+                    };
+                    if !out.trim().is_empty() {
+                        let len = out.chars().count();
+                        self.status_notice = Some(format!("Copied page text ({len} chars)"));
+                        return iced::clipboard::write(out);
+                    }
+                }
+                self.status_notice = Some("No text on current page".to_string());
             }
             Message::ToggleDefaultContinuous => {
                 self.settings.document_view.default_continuous =
@@ -3375,7 +3575,9 @@ impl RpdfApp {
                             "d" => return self.update(Message::ToggleProperties),
                             "p" => return self.update(Message::OpenPrintDialog),
                             "," => return self.update(Message::TogglePreferences),
+                            "c" if modifiers.shift() => return self.update(Message::CopyPageText),
                             "c" => return self.update(Message::CopySelection),
+                            "r" if modifiers.shift() => return self.update(Message::ReadPageAloud),
                             "a" => return self.update(Message::SelectAllPage),
                             "h" => return self.update(Message::HighlightSelection),
                             "m" => return self.update(Message::OpenNoteDialog),
@@ -3443,6 +3645,11 @@ impl RpdfApp {
                         return self.update(Message::ReloadActiveTab);
                     }
                     Key::Named(Named::Escape) => {
+                        if self.speech.is_speaking() {
+                            self.speech.stop();
+                            self.status_notice = Some("Stopped reading".to_string());
+                            return Task::none();
+                        }
                         self.status_notice = None;
                         if let Some(idx) = self.active_tab_index {
                             if let Some(tab) = self.tabs.get_mut(idx) {
@@ -3819,17 +4026,22 @@ impl RpdfApp {
             let section_hdr = |label: &'static str| {
                 text(label).size(13.0).color(self.accent_heading_color())
             };
-            let is_light = self.settings.main_window.light_theme;
+            let is_hc = self.settings.main_window.high_contrast;
+            let is_light = self.settings.main_window.light_theme && !is_hc;
             let theme_row = row![
                 text("UI Theme:").size(13.0).width(Length::Fixed(110.0)),
                 button(text("Dark").size(12.5))
                     .padding([5, 14])
-                    .style(if !is_light { Self::style_sidebar_btn_active } else { Self::style_secondary })
+                    .style(if !is_light && !is_hc { Self::style_sidebar_btn_active } else { Self::style_secondary })
                     .on_press(Message::SetLightTheme(false)),
                 button(text("Light").size(12.5))
                     .padding([5, 14])
                     .style(if is_light { Self::style_sidebar_btn_active } else { Self::style_secondary })
                     .on_press(Message::SetLightTheme(true)),
+                button(text("High Contrast").size(12.5))
+                    .padding([5, 14])
+                    .style(if is_hc { Self::style_sidebar_btn_active } else { Self::style_secondary })
+                    .on_press(Message::SetHighContrast(true)),
             ]
             .spacing(8)
             .align_y(Alignment::Center);
@@ -3906,6 +4118,61 @@ impl RpdfApp {
                 checkbox(self.settings.main_window.track_recently_used).label("Track recently opened files").on_toggle(|_| Message::ToggleTrackRecent)
                     .size(16)
                     .text_size(13),
+                section_hdr("Accessibility & Voice (Kokoro-82M)"),
+                checkbox(self.settings.accessibility.screen_reader_announcements)
+                    .label("Screen reader announcements")
+                    .on_toggle(|_| Message::ToggleScreenReaderAnnouncements)
+                    .size(16)
+                    .text_size(13),
+                {
+                    let cur_voice = &self.settings.accessibility.tts_voice;
+                    let mut vrow = row![text("Voice:").size(13.0).width(Length::Fixed(70.0))]
+                        .spacing(6)
+                        .align_y(Alignment::Center);
+                    for &(id, label) in crate::a11y::KOKORO_VOICES {
+                        let active = cur_voice == id;
+                        vrow = vrow.push(
+                            button(text(label).size(11.5))
+                                .padding([4, 8])
+                                .style(if active { Self::style_sidebar_btn_active } else { Self::style_secondary })
+                                .on_press(Message::SetTtsVoice(id.to_string())),
+                        );
+                    }
+                    vrow
+                },
+                {
+                    let cur_speed = self.settings.accessibility.clamped_tts_speed();
+                    let mut srow = row![text("Speed:").size(13.0).width(Length::Fixed(70.0))]
+                        .spacing(6)
+                        .align_y(Alignment::Center);
+                    for (label, val) in [("0.85x", 0.85f32), ("1.0x", 1.0), ("1.15x", 1.15), ("1.3x", 1.3)] {
+                        let active = (cur_speed - val).abs() < 0.02;
+                        srow = srow.push(
+                            button(text(label).size(11.5))
+                                .padding([4, 8])
+                                .style(if active { Self::style_sidebar_btn_active } else { Self::style_secondary })
+                                .on_press(Message::SetTtsSpeed(val)),
+                        );
+                    }
+                    let ready = crate::a11y::kokoro_status(&self.settings.accessibility.tts_voice)
+                        == crate::a11y::KokoroStatus::Ready;
+                    let dl_label = if self.kokoro_downloading {
+                        "Downloading..."
+                    } else if ready {
+                        "Kokoro-82M Ready"
+                    } else {
+                        "Download Kokoro Voice (~92 MB)"
+                    };
+                    let mut dl_btn = button(text(dl_label).size(11.5)).padding([4, 10]);
+                    if !self.kokoro_downloading && !ready {
+                        dl_btn = dl_btn
+                            .style(Self::style_primary)
+                            .on_press(Message::DownloadKokoroVoice);
+                    } else {
+                        dl_btn = dl_btn.style(Self::style_secondary);
+                    }
+                    srow.push(Space::new().width(Length::Fill)).push(dl_btn)
+                },
             ]
             .spacing(10);
             return Some(card(content.into(), 520.0));
@@ -4141,6 +4408,7 @@ impl RpdfApp {
                     v.push(E::item("Reload", "R", Message::ReloadActiveTab));
                     v.push(E::item("Print...", "Ctrl+P", Message::OpenPrintDialog));
                     v.push(E::item("Export Annotations (Markdown)...", "", Message::ExportAnnotations));
+                    v.push(E::item("Export Annotated PDF...", "", Message::ExportAnnotatedPdf));
                 }
                 if !self.recent_files.is_empty() {
                     v.push(E::Separator);
@@ -4163,6 +4431,7 @@ impl RpdfApp {
             }
             ActiveMenu::Edit => vec![
                 E::item("Copy", "Ctrl+C", Message::CopySelection),
+                E::item("Copy Page Text", "Ctrl+Shift+C", Message::CopyPageText),
                 E::item("Select Page Text", "Ctrl+A", Message::SelectAllPage),
                 E::item("Highlight Selection", "Ctrl+H", Message::HighlightSelection),
                 E::item("Add Note...", "Ctrl+M", Message::OpenNoteDialog),
@@ -4194,6 +4463,9 @@ impl RpdfApp {
                 E::Separator,
                 E::check("Invert Lightness", "Ctrl+I", self.settings.document_view.invert_lightness, Message::ToggleInvertLightness),
                 E::check("Sepia Paper Tint", "", self.settings.document_view.sepia_tint, Message::ToggleSepiaTint),
+                E::Separator,
+                E::item("Read Page Aloud", "Ctrl+Shift+R", Message::ReadPageAloud),
+                E::item("Stop Reading", "Esc", Message::StopReading),
                 E::Separator,
                 E::check("Toolbar", "F8", self.toolbar_visible, Message::ToggleToolbar),
                 E::check("Sidebar", "F12", self.sidebar_visible, Message::ToggleSidebar),
