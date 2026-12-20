@@ -4,7 +4,7 @@
 
 # RubedoPDF (`rubedopdf`)
 
-A fast, lightweight, keyboard-friendly PDF reader written in pure Rust, inspired by **SumatraPDF** and **qpdfview**.
+A fast, lightweight, keyboard-friendly PDF reader written in pure Rust, inspired by **[SumatraPDF](https://github.com/sumatrapdfreader/sumatrapdf)** and **[qpdfview](https://github.com/bendikro/qpdfview)**.
 
 Built with [`iced`](https://github.com/iced-rs/iced) (`0.14`), [`pdfium-render`](https://github.com/ajrcarey/pdfium-render), and SQLite (`rusqlite`).
 
