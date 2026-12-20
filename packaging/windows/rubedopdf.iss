@@ -16,6 +16,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ChangesAssociations=yes
+SetupIconFile=..\assets\rubedopdf.ico
+UninstallDisplayIcon={app}\rubedopdf.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -28,11 +30,12 @@ Source: "..\..\target\release\rubedopdf.exe"; DestDir: "{app}"; Flags: ignorever
 Source: "..\..\pdfium.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\rubedopdf.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\rubedopdf"; Filename: "{app}\rubedopdf.exe"
+Name: "{group}\rubedopdf"; Filename: "{app}\rubedopdf.exe"; IconFilename: "{app}\rubedopdf.ico"
 Name: "{group}\Uninstall rubedopdf"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\rubedopdf"; Filename: "{app}\rubedopdf.exe"; Tasks: desktopicon
+Name: "{autodesktop}\rubedopdf"; Filename: "{app}\rubedopdf.exe"; IconFilename: "{app}\rubedopdf.ico"; Tasks: desktopicon
 
 [Registry]
 ; Register rubedopdf in Windows "Open with" for .pdf without hijacking the user's default viewer
