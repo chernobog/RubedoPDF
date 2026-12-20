@@ -1,0 +1,77 @@
+name: Publish Homebrew Tap
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.2.3)"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.2.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish-homebrew:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check tap token secret
+        id: check
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN || secrets.WINGET_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            echo "Neither HOMEBREW_TAP_TOKEN nor WINGET_TOKEN is set; skipping Homebrew Tap update."
+          fi
+
+      - name: Update chernobog/homebrew-tap
+        if: steps.check.outputs.has_token == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN || secrets.WINGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+
+          SUMS="$(curl -fsSL "https://github.com/chernobog/RubedoPDF/releases/download/v${VER}/SHA256SUMS.txt")"
+          ARM_SHA="$(printf '%s\n' "$SUMS" | awk -v f="rubedopdf-${VER}-macos-arm64.dmg" '$2 == f { print $1 }')"
+          INTEL_SHA="$(printf '%s\n' "$SUMS" | awk -v f="rubedopdf-${VER}-macos-x86_64.dmg" '$2 == f { print $1 }')"
+
+          if [ -z "$ARM_SHA" ] || [ -z "$INTEL_SHA" ]; then
+            echo "Could not resolve macOS DMG SHA256s from SHA256SUMS.txt for v${VER}" >&2
+            exit 1
+          fi
+
+          gh auth setup-git
+          git clone --depth 1 https://github.com/chernobog/homebrew-tap.git /tmp/homebrew-tap
+          cd /tmp/homebrew-tap
+
+          VER="$VER" ARM_SHA="$ARM_SHA" INTEL_SHA="$INTEL_SHA" python3 - <<'PY'
+          import os, re
+          p = "Casks/rubedopdf.rb"
+          s = open(p).read()
+          s = re.sub(r'version "[^"]+"', f'version "{os.environ["VER"]}"', s)
+          s = re.sub(r'arm:\s*"[0-9a-f]+"', f'arm:   "{os.environ["ARM_SHA"]}"', s)
+          s = re.sub(r'intel:\s*"[0-9a-f]+"', f'intel: "{os.environ["INTEL_SHA"]}"', s)
+          open(p, "w").write(s)
+          PY
+
+          if git diff --quiet Casks/rubedopdf.rb; then
+            echo "Casks/rubedopdf.rb is already up to date for v${VER}."
+            exit 0
+          fi
+
+          git config user.name "Chernobog"
+          git config user.email "1727745+chernobog@users.noreply.github.com"
+          git add Casks/rubedopdf.rb
+          git commit -m "chore(cask): bump rubedopdf to ${VER}"
+          git push origin main
