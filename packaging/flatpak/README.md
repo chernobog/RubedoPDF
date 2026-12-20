@@ -16,8 +16,8 @@ This directory contains the Flathub-ready Flatpak manifest, desktop entry, and A
    ```
 3. **Build & test locally**:
    ```bash
-   flatpak install -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08 org.freedesktop.Sdk.Extension.rust-stable//24.08 org.flatpak.Builder
-   flatpak-builder --force-clean --user --install build-dir packaging/flatpak/io.github.chernobog.RubedoPDF.yml
+   flatpak install -y flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 org.freedesktop.Sdk.Extension.rust-stable//26.08 org.flatpak.Builder
+   flatpak run org.flatpak.Builder --force-clean --user --install build-dir packaging/flatpak/io.github.chernobog.RubedoPDF.yml
    flatpak run io.github.chernobog.RubedoPDF
    ```
 4. **Lint for Flathub**:
