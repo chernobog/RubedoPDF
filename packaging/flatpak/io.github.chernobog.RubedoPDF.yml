@@ -1,0 +1,57 @@
+app-id: io.github.chernobog.RubedoPDF
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: rubedopdf
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=cups
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/rubedopdf/cargo
+    RUBEDOPDF_PDFIUM_PATH: /run/build/rubedopdf/pdfium/lib/libpdfium.so
+
+modules:
+  - name: rubedopdf
+    buildsystem: simple
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml --verbose
+      - cargo --offline build --release --locked
+      - install -Dm755 target/release/rubedopdf /app/bin/rubedopdf
+      - install -Dm644 target/release/libpdfium.so /app/bin/libpdfium.so
+      - install -Dm644 packaging/flatpak/io.github.chernobog.RubedoPDF.desktop /app/share/applications/io.github.chernobog.RubedoPDF.desktop
+      - install -Dm644 packaging/flatpak/io.github.chernobog.RubedoPDF.metainfo.xml /app/share/metainfo/io.github.chernobog.RubedoPDF.metainfo.xml
+      - install -Dm644 packaging/assets/rubedopdf.svg /app/share/icons/hicolor/scalable/apps/io.github.chernobog.RubedoPDF.svg
+      - install -Dm644 packaging/assets/rubedopdf-48.png /app/share/icons/hicolor/48x48/apps/io.github.chernobog.RubedoPDF.png
+      - install -Dm644 packaging/assets/rubedopdf-128.png /app/share/icons/hicolor/128x128/apps/io.github.chernobog.RubedoPDF.png
+      - install -Dm644 packaging/assets/rubedopdf-256.png /app/share/icons/hicolor/256x256/apps/io.github.chernobog.RubedoPDF.png
+      - install -Dm644 LICENSE /app/share/licenses/io.github.chernobog.RubedoPDF/LICENSE
+      - install -Dm644 THIRD_PARTY_LICENSES.md /app/share/licenses/io.github.chernobog.RubedoPDF/THIRD_PARTY_LICENSES.md
+    sources:
+      - type: git
+        url: https://github.com/chernobog/RubedoPDF.git
+        tag: v0.2.3
+        commit: 933057dda716d771319358c4983126e482914b93
+      - cargo-sources.json
+      - type: archive
+        url: https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8206/pdfium-linux-x64.tgz
+        sha256: d9a0530e58ba813240eb699ad47c1c699e4dd6f967941b4a76ca1e9e61f38d89
+        dest: pdfium
+        strip-components: 0
+        only-arches:
+          - x86_64
+      - type: archive
+        url: https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8206/pdfium-linux-arm64.tgz
+        sha256: f45c3e58b3d1a478533ac19fd8a508e19c6bb847a98de6b320c0e51b14628971
+        dest: pdfium
+        strip-components: 0
+        only-arches:
+          - aarch64
