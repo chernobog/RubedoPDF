@@ -33,11 +33,48 @@ jobs:
             echo "WINGET_TOKEN secret not set; skipping WinGet PR submission."
           fi
 
-      - name: Submit WinGet PR
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         if: steps.check.outputs.has_token == 'true'
-        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
-        with:
-          identifier: Chernobog.RubedoPDF
-          installers-regex: '-windows-x86_64-setup\.exe$'
-          release-tag: ${{ inputs.tag || github.ref_name }}
-          token: ${{ secrets.WINGET_TOKEN }}
+
+      - name: Generate manifests
+        if: steps.check.outputs.has_token == 'true'
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          bash packaging/winget/generate-manifests.sh "$VER"
+
+      - name: Open PR to microsoft/winget-pkgs
+        if: steps.check.outputs.has_token == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          BRANCH="rubedopdf-${VER}"
+
+          gh auth setup-git
+          gh repo sync chernobog/winget-pkgs --branch master || true
+
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://github.com/chernobog/winget-pkgs.git /tmp/winget-pkgs
+          cd /tmp/winget-pkgs
+          git checkout -b "$BRANCH"
+          git sparse-checkout add "manifests/c/Chernobog/RubedoPDF" || true
+
+          mkdir -p "manifests/c/Chernobog/RubedoPDF/${VER}"
+          cp "${GITHUB_WORKSPACE}/packaging/winget/Chernobog.RubedoPDF"*.yaml \
+             "manifests/c/Chernobog/RubedoPDF/${VER}/"
+
+          git config user.name "Chernobog"
+          git config user.email "1727745+chernobog@users.noreply.github.com"
+          git add --sparse "manifests/c/Chernobog/RubedoPDF/${VER}"
+          git commit -m "New version: Chernobog.RubedoPDF version ${VER}"
+          git push -f origin "$BRANCH"
+
+          gh pr create \
+            --repo microsoft/winget-pkgs \
+            --base master \
+            --head "chernobog:${BRANCH}" \
+            --title "New version: Chernobog.RubedoPDF version ${VER}" \
+            --body "Automated WinGet manifest update for RubedoPDF v${VER} (https://github.com/chernobog/RubedoPDF/releases/tag/v${VER})."
