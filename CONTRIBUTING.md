@@ -19,7 +19,7 @@ Thank you for your interest in contributing to `rubedopdf`!
 
 ## Architecture Overview (`src/`)
 
-- `src/main.rs` — Entry point, CLI parsing, single-instance IPC forwarding/server startup, config directory setup, and `iced::application` launch.
+- `src/main.rs` — Entry point, CLI parsing, single-instance IPC forwarding/server startup, config directory setup, embedded application icon + Linux Wayland `application_id`, and `iced::application` launch.
 - `src/cli.rs` — `clap` CLI argument definitions (`file.pdf#page`, `--unique`, `--instance`).
 - `src/ipc.rs` — Cross-platform single-instance IPC (Unix domain sockets with `0o600` permissions; authenticated `127.0.0.1` loopback on Windows).
 - `src/ui.rs` — `RpdfApp` (`iced 0.14`), state management, keyboard/mouse shortcuts, navigation history, toolbar/sidebar/status bar, Preferences, and Markdown export.
@@ -44,7 +44,6 @@ Thank you for your interest in contributing to `rubedopdf`!
 ## Good Next Contributions
 
 - **Screen-reader & assistive technology support**: Wire `iced 0.14` / AccessKit accessibility nodes to expose extracted PDF page text to AT-SPI2 / VoiceOver / NVDA.
-- **Package manager distribution**: Winget (`microsoft/winget-pkgs`), Homebrew Tap (`chernobog/homebrew-tap`), and APT repository publishing.
-- **Offline / system-PDFium build option**: `RUBEDOPDF_SYSTEM_PDFIUM=1` in `build.rs` for distro/offline builds.
+- **Package manager distribution**: `microsoft/winget-pkgs` PR submission (`packaging/winget/`), official `Homebrew/homebrew-cask` (once ≥ 75 stars; `chernobog/homebrew-tap` is live), and official Debian/Ubuntu archive packaging (signed APT repo at `https://rubedo.akhensetukh.com` is live and auto-published via `release.yml`).
 - **Direct PDF annotation export**: Write highlights and sticky notes back into PDF annotation objects in addition to Markdown export.
 - **Pure-Rust PDF backend (`hayro`)**: Track [`hayro`](https://github.com/LaurenzV/hayro) parity and prepare the `PdfEngine` trait abstraction; see [docs/hayro-migration-roadmap.md](docs/hayro-migration-roadmap.md).
